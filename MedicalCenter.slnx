@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Eligibility.Simulator/Eligibility.Simulator.csproj" />
+    <Project Path="src/MedicalCenter.Api/MedicalCenter.Api.csproj" />
+    <Project Path="src/MedicalCenter.Application/MedicalCenter.Application.csproj" />
+    <Project Path="src/MedicalCenter.Domain/MedicalCenter.Domain.csproj" />
+    <Project Path="src/MedicalCenter.Infrastructure/MedicalCenter.Infrastructure.csproj" />
+    <Project Path="src/MedicalCenter.Migrator/MedicalCenter.Migrator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MedicalCenter.IntegrationTests/MedicalCenter.IntegrationTests.csproj" />
+    <Project Path="tests/MedicalCenter.UnitTests/MedicalCenter.UnitTests.csproj" />
+  </Folder>
+</Solution>

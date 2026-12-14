@@ -1,0 +1,136 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to the same branch or PR cancels the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  CONFIGURATION: Release
+
+jobs:
+  build-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', '**/*.csproj', 'dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      # NuGetAudit + TreatWarningsAsErrors: a known-vulnerable package fails here.
+      - name: Restore
+        run: dotnet restore MedicalCenter.slnx
+
+      - name: Check formatting
+        run: dotnet format MedicalCenter.slnx --verify-no-changes --no-restore --verbosity minimal
+
+      - name: Build
+        run: dotnet build MedicalCenter.slnx -c "$CONFIGURATION" --no-restore
+
+      # Fails when the EF model changed without a matching migration.
+      - name: Check for missing EF migrations
+        run: >
+          dotnet ef migrations has-pending-model-changes
+          --project src/MedicalCenter.Infrastructure
+          --startup-project src/MedicalCenter.Infrastructure
+          --configuration "$CONFIGURATION"
+          --no-build
+
+      # Integration tests use Testcontainers; the Ubuntu runner has Docker.
+      - name: Test
+        run: >
+          dotnet test MedicalCenter.slnx -c "$CONFIGURATION" --no-build
+          --logger "trx"
+          --collect "XPlat Code Coverage"
+          --results-directory TestResults
+
+      - name: Coverage report
+        if: ${{ !cancelled() }}
+        uses: danielpalme/ReportGenerator-GitHub-Action@5
+        with:
+          reports: TestResults/**/coverage.cobertura.xml
+          targetdir: CoverageReport
+          reporttypes: MarkdownSummaryGithub;Cobertura
+          classfilters: "-*.Migrations.*"
+
+      - name: Publish coverage summary
+        if: ${{ !cancelled() && hashFiles('CoverageReport/SummaryGithub.md') != '' }}
+        run: cat CoverageReport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            TestResults/**/*.trx
+            CoverageReport/
+          retention-days: 14
+
+  compose-smoke:
+    name: Docker images and compose smoke test
+    runs-on: ubuntu-latest
+    needs: build-test
+    timeout-minutes: 20
+    env:
+      # Throwaway values for the CI database only.
+      POSTGRES_OWNER_PASSWORD: ci-owner-${{ github.run_id }}
+      POSTGRES_APP_PASSWORD: ci-app-${{ github.run_id }}
+      SEED_DEFAULT_PASSWORD: ci-seed-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # Builds every Dockerfile; postgres -> migrator (migrations, RLS role, seed) -> api.
+      - name: Start stack
+        run: docker compose up --build --detach
+
+      - name: Wait for API health
+        run: |
+          for i in $(seq 1 60); do
+            if curl --fail --silent http://localhost:5080/health; then
+              echo; echo "API healthy"; exit 0
+            fi
+            sleep 2
+          done
+          echo "API did not become healthy in time" >&2
+          exit 1
+
+      - name: Check migrator succeeded
+        run: |
+          code=$(docker compose ps --all --format '{{.ExitCode}}' migrator)
+          echo "migrator exit code: $code"
+          test "$code" = "0"
+
+      - name: Dump logs
+        if: ${{ failure() }}
+        run: docker compose logs --no-color
+
+      - name: Stop stack
+        if: ${{ always() }}
+        run: docker compose down --volumes

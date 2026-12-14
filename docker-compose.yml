@@ -1,0 +1,64 @@
+# Local environment: `cp .env.example .env`, set the passwords, then `docker compose up --build`.
+# Start-up order: postgres (healthy) -> migrator (completes) -> api.
+
+name: medical-center
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: medical_center
+      POSTGRES_USER: app_owner
+      POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?Set POSTGRES_OWNER_PASSWORD in .env}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app_owner -d medical_center"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-shot job: creates the RLS-bound app role, applies migrations, seeds data (ADR-0006). Owner rights live only here.
+  migrator:
+    build:
+      context: .
+      dockerfile: src/MedicalCenter.Migrator/Dockerfile
+    environment:
+      ConnectionStrings__MedicalCenterOwner: "Host=postgres;Database=medical_center;Username=app_owner;Password=${POSTGRES_OWNER_PASSWORD}"
+      Database__AppUserPassword: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}
+      Seed__DefaultPassword: ${SEED_DEFAULT_PASSWORD:?Set SEED_DEFAULT_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  eligibility-simulator:
+    build:
+      context: .
+      dockerfile: src/Eligibility.Simulator/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+    ports:
+      - "5090:8080"
+
+  api:
+    build:
+      context: .
+      dockerfile: src/MedicalCenter.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      # app_user: no DDL rights, not the table owner, subject to row-level security (ADR-0002).
+      ConnectionStrings__MedicalCenter: "Host=postgres;Database=medical_center;Username=app_user;Password=${POSTGRES_APP_PASSWORD}"
+      Eligibility__BaseUrl: http://eligibility-simulator:8080
+    ports:
+      - "5080:8080"
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      eligibility-simulator:
+        condition: service_started
+
+volumes:
+  pgdata:

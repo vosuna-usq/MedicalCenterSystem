@@ -1,0 +1,38 @@
+using MedicalCenter.Infrastructure.Persistence;
+using MedicalCenter.Infrastructure.Persistence.Interceptors;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MedicalCenter.Infrastructure;
+
+public static class DependencyInjection
+{
+    private static readonly LocationScopeConnectionInterceptor ConnectionInterceptor = new();
+    private static readonly LocationScopeSaveChangesInterceptor SaveChangesInterceptor = new();
+
+    /// <summary>
+    /// Registers persistence. <paramref name="connectionStringName"/> selects the database role:
+    /// the API uses <c>MedicalCenter</c> (app_user, subject to RLS); the migrator uses <c>MedicalCenterOwner</c>.
+    /// </summary>
+    public static IServiceCollection AddInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        string connectionStringName = "MedicalCenter")
+    {
+        var connectionString = configuration.GetConnectionString(connectionStringName)
+            ?? throw new InvalidOperationException($"Connection string '{connectionStringName}' is not configured.");
+
+        services.AddDbContext<MedicalCenterDbContext>(options => ConfigureDbContext(options, connectionString));
+        services.AddSingleton(TimeProvider.System);
+
+        return services;
+    }
+
+    internal static void ConfigureDbContext(DbContextOptionsBuilder options, string connectionString) =>
+        options
+            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history"))
+            .UseSnakeCaseNamingConvention()
+            .AddInterceptors(ConnectionInterceptor, SaveChangesInterceptor);
+}
