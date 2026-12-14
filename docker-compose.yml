@@ -5,7 +5,7 @@ name: medical-center
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_DB: medical_center
       POSTGRES_USER: app_owner
