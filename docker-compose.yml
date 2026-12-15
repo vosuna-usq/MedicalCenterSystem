@@ -52,6 +52,12 @@ services:
       # app_user: no DDL rights, not the table owner, subject to row-level security (ADR-0002).
       ConnectionStrings__MedicalCenter: "Host=postgres;Database=medical_center;Username=app_user;Password=${POSTGRES_APP_PASSWORD}"
       Eligibility__BaseUrl: http://eligibility-simulator:8080
+      # Base64 of at least 32 random bytes (ADR-0005). The API refuses to start without it.
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
+      # Login attempts per client IP per window. Raise for the load test; through Docker port publishing
+      # every host client shares the gateway IP (OI-07).
+      LoginRateLimit__PermitLimit: ${LOGIN_RATE_LIMIT_PERMITS:-10}
+      LoginRateLimit__WindowSeconds: ${LOGIN_RATE_LIMIT_WINDOW_SECONDS:-60}
     ports:
       - "5080:8080"
     depends_on:

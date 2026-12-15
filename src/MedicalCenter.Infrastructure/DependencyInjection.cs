@@ -1,3 +1,5 @@
+using MedicalCenter.Application.Authentication;
+using MedicalCenter.Infrastructure.Authentication;
 using MedicalCenter.Infrastructure.Persistence;
 using MedicalCenter.Infrastructure.Persistence.Interceptors;
 
@@ -26,6 +28,9 @@ public static class DependencyInjection
 
         services.AddDbContext<MedicalCenterDbContext>(options => ConfigureDbContext(options, connectionString));
         services.AddSingleton(TimeProvider.System);
+
+        services.AddScoped<ILoginLookup, LoginLookup>();
+        services.AddSingleton<IPasswordVerifier, PasswordVerifier>();
 
         return services;
     }

@@ -106,6 +106,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # A fresh random signing key per run, masked in the logs.
+      - name: Generate JWT signing key
+        run: |
+          key=$(openssl rand -base64 48)
+          echo "::add-mask::$key"
+          echo "JWT_SIGNING_KEY=$key" >> "$GITHUB_ENV"
+
       # Builds every Dockerfile; postgres -> migrator (migrations, RLS role, seed) -> api.
       - name: Start stack
         run: docker compose up --build --detach
@@ -120,6 +127,17 @@ jobs:
           done
           echo "API did not become healthy in time" >&2
           exit 1
+
+      - name: Sign in and call an authenticated endpoint
+        run: |
+          token=$(curl --fail --silent -H 'Content-Type: application/json' \
+            -d "{\"email\":\"admin.cen@medicalcenter.local\",\"password\":\"$SEED_DEFAULT_PASSWORD\"}" \
+            http://localhost:5080/auth/login | jq -r .accessToken)
+          echo "::add-mask::$token"
+          curl --fail --silent -H "Authorization: Bearer $token" http://localhost:5080/auth/me | jq -e '.role == "Administrator"'
+          code=$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:5080/auth/me)
+          echo "anonymous /auth/me -> $code"
+          test "$code" = "401"
 
       - name: Check migrator succeeded
         run: |

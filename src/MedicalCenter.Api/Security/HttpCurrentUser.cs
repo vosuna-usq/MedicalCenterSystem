@@ -11,19 +11,15 @@ namespace MedicalCenter.Api.Security;
 /// </summary>
 internal sealed class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 {
-    public const string LocationIdClaim = "location_id";
-    public const string DoctorIdClaim = "doctor_id";
-    public const string PatientIdClaim = "patient_id";
-
     private ClaimsPrincipal? Principal => accessor.HttpContext?.User;
 
     public bool IsSystem => false;
 
-    public Guid? UserId => ReadGuid(ClaimTypes.NameIdentifier);
-    public UserRole? Role => Enum.TryParse<UserRole>(Principal?.FindFirstValue(ClaimTypes.Role), out var role) ? role : null;
-    public Guid? LocationId => ReadGuid(LocationIdClaim);
-    public Guid? DoctorId => ReadGuid(DoctorIdClaim);
-    public Guid? PatientId => ReadGuid(PatientIdClaim);
+    public Guid? UserId => ReadGuid(AppClaims.Subject);
+    public UserRole? Role => ReadRole(Principal);
+    public Guid? LocationId => ReadGuid(AppClaims.LocationId);
+    public Guid? DoctorId => ReadGuid(AppClaims.DoctorId);
+    public Guid? PatientId => ReadGuid(AppClaims.PatientId);
 
     public LocationScope LocationScope => Role switch
     {
@@ -32,6 +28,22 @@ internal sealed class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentU
         _ => LocationScope.None,
     };
 
+    /// <summary>
+    /// Exactly one role claim with an exact role name (OI-02); anything else is no role, so no scope.
+    /// Only authenticated principals count: an unauthenticated identity never carries a role.
+    /// </summary>
+    internal static UserRole? ReadRole(ClaimsPrincipal? principal)
+    {
+        if (principal?.Identity?.IsAuthenticated != true)
+        {
+            return null;
+        }
+
+        var roles = principal.FindAll(AppClaims.Role).Take(2).ToList();
+        return roles.Count == 1 && UserRoleNames.TryParse(roles[0].Value, out var role) ? role : null;
+    }
+
     private Guid? ReadGuid(string claimType) =>
-        Guid.TryParse(Principal?.FindFirstValue(claimType), out var value) ? value : null;
+        Principal?.Identity?.IsAuthenticated == true
+        && Guid.TryParse(Principal.FindFirstValue(claimType), out var value) ? value : null;
 }
