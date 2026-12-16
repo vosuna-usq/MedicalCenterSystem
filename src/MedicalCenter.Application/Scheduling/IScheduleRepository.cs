@@ -1,6 +1,7 @@
 using MedicalCenter.Domain.Appointments;
 using MedicalCenter.Domain.Doctors;
 using MedicalCenter.Domain.Locations;
+using MedicalCenter.Domain.Notifications;
 using MedicalCenter.Domain.Scheduling;
 
 namespace MedicalCenter.Application.Scheduling;
@@ -29,15 +30,17 @@ public interface IScheduleRepository
     /// <summary>
     /// BR-05 in one transaction (ADR-0003): records the day off, makes the doctor's slots on that date unbookable,
     /// then passes every appointment that still holds one of those slots and has not started to
-    /// <paramref name="cancel"/>. Throws <see cref="Common.ConflictException"/> if the day off already exists.
+    /// <paramref name="resolve"/>, and stores the notification it returns, if any, in the same transaction (BR-05, OI-08).
+    /// Throws <see cref="Common.ConflictException"/> if the day off already exists.
     /// </summary>
     Task<DayOffOutcome> RecordDayOffAsync(
         DayOff dayOff,
         DateTimeOffset nowUtc,
-        Action<Appointment> cancel,
+        Func<Appointment, Notification?> resolve,
         CancellationToken cancellationToken);
 }
 
 public sealed record SlotGenerationOutcome(int Doctors, int SlotsPlanned, int SlotsCreated);
 
-public sealed record DayOffOutcome(int SlotsBlocked, IReadOnlyList<Appointment> CancelledAppointments);
+/// <param name="ResolvedAppointments">Every appointment the day off released: cancelled by the clinic, or expired.</param>
+public sealed record DayOffOutcome(int SlotsBlocked, IReadOnlyList<Appointment> ResolvedAppointments);

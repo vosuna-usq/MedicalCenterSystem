@@ -3,6 +3,7 @@ using MedicalCenter.Domain.Appointments;
 using MedicalCenter.Domain.Common;
 using MedicalCenter.Domain.Doctors;
 using MedicalCenter.Domain.Locations;
+using MedicalCenter.Domain.Notifications;
 using MedicalCenter.Domain.Patients;
 using MedicalCenter.Domain.Scheduling;
 using MedicalCenter.Domain.Users;
@@ -24,6 +25,7 @@ public sealed class MedicalCenterDbContext(DbContextOptions<MedicalCenterDbConte
     public DbSet<Slot> Slots => Set<Slot>();
     public DbSet<DayOff> DaysOff => Set<DayOff>();
     public DbSet<Appointment> Appointments => Set<Appointment>();
+    public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserCredential> UserCredentials => Set<UserCredential>();
 
@@ -45,6 +47,7 @@ public sealed class MedicalCenterDbContext(DbContextOptions<MedicalCenterDbConte
         // Enums are stored as readable text, except the [Flags] WorkingDays bit mask.
         configurationBuilder.Properties<AppointmentStatus>().HaveConversion<string>().HaveMaxLength(32);
         configurationBuilder.Properties<CancellationSource>().HaveConversion<string>().HaveMaxLength(16);
+        configurationBuilder.Properties<NotificationKind>().HaveConversion<string>().HaveMaxLength(64);
         configurationBuilder.Properties<Shift>().HaveConversion<string>().HaveMaxLength(16);
         configurationBuilder.Properties<UserRole>().HaveConversion<string>().HaveMaxLength(16);
     }
@@ -58,6 +61,7 @@ public sealed class MedicalCenterDbContext(DbContextOptions<MedicalCenterDbConte
         ApplyLocationScope<Slot>(modelBuilder);
         ApplyLocationScope<DayOff>(modelBuilder);
         ApplyLocationScope<Appointment>(modelBuilder);
+        ApplyLocationScope<Notification>(modelBuilder);
 
         // Accounts: the caller's own account, or the accounts of an administrator's location.
         modelBuilder.Entity<User>().HasQueryFilter(

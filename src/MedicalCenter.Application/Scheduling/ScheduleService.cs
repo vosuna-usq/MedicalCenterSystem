@@ -5,6 +5,7 @@ using MedicalCenter.Domain.Appointments;
 using MedicalCenter.Domain.Common;
 using MedicalCenter.Domain.Doctors;
 using MedicalCenter.Domain.Locations;
+using MedicalCenter.Domain.Notifications;
 using MedicalCenter.Domain.Scheduling;
 
 using Microsoft.Extensions.Logging;
@@ -24,6 +25,9 @@ public sealed partial class ScheduleService(
 {
     /// <summary>How far ahead slots may be generated: bounds the work one request can cause.</summary>
     public const int MaxWeeksAhead = 12;
+
+    /// <summary>How far back the week view goes (one year of history).</summary>
+    public const int MaxWeeksBack = 52;
 
     /// <summary>Idempotent: generating the same week again creates only slots that are missing.</summary>
     public async Task<GenerateWeekResult> GenerateWeekAsync(DateOnly weekStart, CancellationToken cancellationToken)
@@ -74,8 +78,18 @@ public sealed partial class ScheduleService(
         var location = await FindLocationAsync(doctor.LocationId, cancellationToken).ConfigureAwait(false);
         var timeZone = location.TimeZoneInfo;
 
-        var start = weekStart ?? WeeklySlotPlanner.WeekStartOf(LocalToday(timeZone, time.GetUtcNow()));
+        var currentWeek = WeeklySlotPlanner.WeekStartOf(LocalToday(timeZone, time.GetUtcNow()));
+        var start = weekStart ?? currentWeek;
         EnsureMonday(start);
+
+        // OI-13: a bounded window, so an absurd date is a 422 and not an overflow in AddDays.
+        if (start < currentWeek.AddDays(-7 * MaxWeeksBack) || start > currentWeek.AddDays(7 * MaxWeeksAhead))
+        {
+            throw new DomainException(
+                "schedule.week_out_of_range",
+                $"A week can be viewed up to {MaxWeeksBack} weeks back and {MaxWeeksAhead} weeks ahead.");
+        }
+
         var end = start.AddDays(6);
 
         var slots = await schedule.ListSlotsAsync(doctor.Id, start, end, cancellationToken).ConfigureAwait(false);
@@ -106,7 +120,8 @@ public sealed partial class ScheduleService(
 
     /// <summary>
     /// BR-05: the doctor's slots on that date stop being bookable, and appointments that still hold one of them
-    /// are cancelled by the clinic. Each cancellation is logged so the clinic can trace what happened.
+    /// are cancelled by the clinic. Each cancellation is logged so the clinic can trace what happened, and leaves a
+    /// notification for the patient in the same transaction (OI-08).
     /// </summary>
     public async Task<DayOffResult> MarkDayOffAsync(Guid doctorId, DayOffInput input, CancellationToken cancellationToken)
     {
@@ -126,20 +141,35 @@ public sealed partial class ScheduleService(
         var outcome = await schedule.RecordDayOffAsync(
             dayOff,
             nowUtc,
-            appointment => appointment.Cancel(CancellationSource.Clinic, nowUtc, reason),
+            appointment =>
+            {
+                // A hold that lapsed was never confirmed: it expires, and there is no booking to tell anyone about.
+                if (appointment.IsHoldExpired(nowUtc))
+                {
+                    appointment.Expire(nowUtc);
+                    return null;
+                }
+
+                appointment.Cancel(CancellationSource.Clinic, nowUtc, reason);
+                return Notification.ClinicCancellation(
+                    appointment,
+                    $"Your appointment on {input.Date:yyyy-MM-dd} was cancelled by the clinic: {reason} Please book another time.",
+                    nowUtc);
+            },
             cancellationToken).ConfigureAwait(false);
 
-        foreach (var appointment in outcome.CancelledAppointments)
+        var cancelled = outcome.ResolvedAppointments.Where(a => a.Status == AppointmentStatus.Cancelled).ToList();
+        foreach (var appointment in cancelled)
         {
             LogCancelledForDayOff(logger, appointment.Id, appointment.PatientId, doctor.Id, input.Date);
         }
 
-        LogDayOffRecorded(logger, doctor.Id, input.Date, outcome.SlotsBlocked, outcome.CancelledAppointments.Count);
+        LogDayOffRecorded(logger, doctor.Id, input.Date, outcome.SlotsBlocked, cancelled.Count);
 
         return new DayOffResult(
             ToDto(dayOff),
             outcome.SlotsBlocked,
-            [.. outcome.CancelledAppointments.Select(a => a.Id)]);
+            [.. cancelled.Select(a => a.Id)]);
     }
 
     private static DateOnly LocalToday(TimeZoneInfo timeZone, DateTimeOffset nowUtc) =>

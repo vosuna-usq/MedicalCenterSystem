@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using MedicalCenter.Api.Errors;
 using MedicalCenter.Api.Security;
 using MedicalCenter.Application.Abstractions;
+using MedicalCenter.Application.Appointments;
 using MedicalCenter.Application.Authentication;
 using MedicalCenter.Application.Doctors;
 using MedicalCenter.Application.Scheduling;
@@ -63,6 +64,15 @@ builder.Services.AddOptions<RateLimiterOptions>()
 
 builder.Services.AddScoped<SpecialistService>();
 builder.Services.AddScoped<ScheduleService>();
+
+// OI-03: a missing or non-positive hold duration fails at start-up, not on the first booking.
+builder.Services.AddOptions<BookingOptions>()
+    .Bind(builder.Configuration.GetSection(BookingOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<BookingOptions>>().Value);
+builder.Services.AddScoped<AppointmentService>();
+builder.Services.AddScoped<DoctorAgendaService>();
 
 // Enums travel as names ("Morning", "Monday"); numbers are refused, so "7" can't sneak in as a day.
 builder.Services.AddControllers()

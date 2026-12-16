@@ -83,7 +83,15 @@ public class AppointmentTests
 
         Assert.Equal(AppointmentStatus.Rejected, appointment.Status);
         Assert.False(appointment.Status.HoldsSlot());
+        Assert.Equal(1, appointment.EligibilityAttempts);
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Hold_refuses_a_hold_duration_that_is_not_positive(int minutes) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            Appointment.Hold(SlotStartingIn(TimeSpan.FromDays(1)), PatientId, Now, TimeSpan.FromMinutes(minutes)));
 
     [Fact]
     public void Expire_releases_the_slot_only_after_the_hold_window()

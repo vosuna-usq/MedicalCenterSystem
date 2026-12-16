@@ -250,6 +250,64 @@ namespace MedicalCenter.Infrastructure.Persistence.Migrations
                     b.ToTable("locations", (string)null);
                 });
 
+            modelBuilder.Entity("MedicalCenter.Domain.Notifications.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AppointmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appointment_id");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_id");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("message");
+
+                    b.Property<Guid>("PatientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_id");
+
+                    b.Property<DateTimeOffset?>("SentAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_notifications");
+
+                    b.HasIndex("AppointmentId")
+                        .HasDatabaseName("ix_notifications_appointment_id");
+
+                    b.HasIndex("LocationId")
+                        .HasDatabaseName("ix_notifications_location_id");
+
+                    b.HasIndex("PatientId")
+                        .HasDatabaseName("ix_notifications_patient_id");
+
+                    b.HasIndex(new[] { "CreatedAtUtc" }, "ix_notifications_unsent")
+                        .HasDatabaseName("ix_notifications_unsent")
+                        .HasFilter("sent_at_utc IS NULL");
+
+                    b.ToTable("notifications", (string)null);
+                });
+
             modelBuilder.Entity("MedicalCenter.Domain.Patients.Patient", b =>
                 {
                     b.Property<Guid>("Id")
@@ -452,7 +510,7 @@ namespace MedicalCenter.Infrastructure.Persistence.Migrations
 
                     b.ToTable("users", null, t =>
                         {
-                            t.HasCheckConstraint("ck_users_role_shape", "(role = 'Patient' AND patient_id IS NOT NULL AND location_id IS NULL AND doctor_id IS NULL)\r\nOR (role = 'Doctor' AND doctor_id IS NOT NULL AND location_id IS NOT NULL AND patient_id IS NULL)\r\nOR (role = 'Administrator' AND location_id IS NOT NULL AND doctor_id IS NULL AND patient_id IS NULL)");
+                            t.HasCheckConstraint("ck_users_role_shape", "(role = 'Patient' AND patient_id IS NOT NULL AND location_id IS NULL AND doctor_id IS NULL)\nOR (role = 'Doctor' AND doctor_id IS NOT NULL AND location_id IS NOT NULL AND patient_id IS NULL)\nOR (role = 'Administrator' AND location_id IS NOT NULL AND doctor_id IS NULL AND patient_id IS NULL)");
                         });
                 });
 
@@ -514,6 +572,30 @@ namespace MedicalCenter.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_doctors_specialties_specialty_id");
+                });
+
+            modelBuilder.Entity("MedicalCenter.Domain.Notifications.Notification", b =>
+                {
+                    b.HasOne("MedicalCenter.Domain.Appointments.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("AppointmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_notifications_appointments_appointment_id");
+
+                    b.HasOne("MedicalCenter.Domain.Locations.Location", null)
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_notifications_locations_location_id");
+
+                    b.HasOne("MedicalCenter.Domain.Patients.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("PatientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_notifications_patients_patient_id");
                 });
 
             modelBuilder.Entity("MedicalCenter.Domain.Scheduling.DayOff", b =>

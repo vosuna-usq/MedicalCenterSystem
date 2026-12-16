@@ -1,6 +1,8 @@
+using MedicalCenter.Application.Appointments;
 using MedicalCenter.Application.Authentication;
 using MedicalCenter.Application.Doctors;
 using MedicalCenter.Application.Scheduling;
+using MedicalCenter.Infrastructure.Appointments;
 using MedicalCenter.Infrastructure.Authentication;
 using MedicalCenter.Infrastructure.Doctors;
 using MedicalCenter.Infrastructure.Persistence;
@@ -38,6 +40,7 @@ public static class DependencyInjection
 
         services.AddScoped<IDoctorRepository, DoctorRepository>();
         services.AddScoped<IScheduleRepository, ScheduleRepository>();
+        services.AddScoped<IAppointmentRepository, AppointmentRepository>();
 
         return services;
     }

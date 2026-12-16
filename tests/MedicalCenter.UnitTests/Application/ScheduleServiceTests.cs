@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using MedicalCenter.Application.Abstractions;
 using MedicalCenter.Application.Common;
 using MedicalCenter.Application.Scheduling;
@@ -5,6 +7,7 @@ using MedicalCenter.Domain.Appointments;
 using MedicalCenter.Domain.Common;
 using MedicalCenter.Domain.Doctors;
 using MedicalCenter.Domain.Locations;
+using MedicalCenter.Domain.Notifications;
 using MedicalCenter.Domain.Scheduling;
 
 using Microsoft.Extensions.Logging.Abstractions;
@@ -126,6 +129,16 @@ public sealed class ScheduleServiceTests
             () => Service().GetWeekAsync(Guid.CreateVersion7(), null, CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData("9999-12-27")] // a Monday; AddDays(6) would overflow (OI-13)
+    [InlineData("0001-01-01")]
+    public async Task Week_view_refuses_a_week_outside_the_window(string monday)
+    {
+        var ex = await Assert.ThrowsAsync<DomainException>(
+            () => Service().GetWeekAsync(morningDoctor.Id, DateOnly.Parse(monday, CultureInfo.InvariantCulture), CancellationToken.None));
+        Assert.Equal("schedule.week_out_of_range", ex.Code);
+    }
+
     [Fact]
     public async Task Day_off_may_be_today_at_the_clinic_even_when_utc_is_already_tomorrow()
     {
@@ -155,5 +168,25 @@ public sealed class ScheduleServiceTests
         Assert.Equal(CancellationSource.Clinic, appointment.CancelledBy);
         Assert.Equal([appointment.Id], result.CancelledAppointmentIds);
         Assert.Equal("Conference", result.DayOff.Reason);
+
+        // OI-08: the patient is owed a notification, stored with the cancellation.
+        var notification = Assert.Single(schedule.Notifications);
+        Assert.Equal(appointment.PatientId, notification.PatientId);
+        Assert.Equal(appointment.Id, notification.AppointmentId);
+        Assert.Equal(NotificationKind.AppointmentCancelledByClinic, notification.Kind);
+    }
+
+    [Fact]
+    public async Task Day_off_expires_a_lapsed_hold_without_notifying_or_reporting_it_as_cancelled()
+    {
+        var slot = new Slot(Central.Id, morningDoctor.Id, new DateTimeOffset(2026, 12, 18, 15, 0, 0, TimeSpan.Zero), Central.TimeZoneInfo);
+        var lapsed = Appointment.Hold(slot, Guid.CreateVersion7(), WednesdayNineLocal.AddMinutes(-30), TimeSpan.FromMinutes(10));
+        schedule.AppointmentsToCancel.Add(lapsed);
+
+        var result = await Service().MarkDayOffAsync(morningDoctor.Id, new DayOffInput(new(2026, 12, 18), null), CancellationToken.None);
+
+        Assert.Equal(AppointmentStatus.Expired, lapsed.Status);
+        Assert.Empty(result.CancelledAppointmentIds);
+        Assert.Empty(schedule.Notifications);
     }
 }
