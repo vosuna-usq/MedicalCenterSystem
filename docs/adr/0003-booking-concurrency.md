@@ -45,6 +45,7 @@
    - `UPDATE slots SET is_bookable = false …` takes row locks, so it waits for in-flight bookings on those slots.
    - Then `UPDATE appointments SET status = 'Cancelled', cancelled_by = 'Clinic' …`. Under read committed, that statement sees any booking that just committed, so nothing slips through.
    - Each cancelled appointment gets an audit and notification record. Real delivery is out of scope.
+4. **Day off and schedule change vs. slot generation** (added with slot generation, 2026-12-16): the day off reads the slots to block, a schedule change checks there are no future slots, and generation reads the days off and the doctors' shifts, so each could miss the other's uncommitted rows. All of them lock the doctor row first: generation reads the active doctors with `FOR SHARE` (generations run side by side, and Postgres returns the committed version of a row it waited for), while a day off or a schedule change takes `FOR NO KEY UPDATE` (it waits for generations and they wait for it). Generation then inserts with `is_bookable = NOT EXISTS (day off on that local date)` in a new statement, which sees any day off committed while it waited.
 
 ## Consequences
 

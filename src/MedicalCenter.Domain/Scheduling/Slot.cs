@@ -12,8 +12,10 @@ public sealed class Slot : Entity, ILocationScoped
 
     private Slot() { }
 
-    public Slot(Guid locationId, Guid doctorId, DateTimeOffset startsAtUtc, DateOnly localDate)
+    /// <param name="timeZone">The location's time zone: <see cref="LocalDate"/> is derived from it, never passed in (OI-05).</param>
+    public Slot(Guid locationId, Guid doctorId, DateTimeOffset startsAtUtc, TimeZoneInfo timeZone)
     {
+        ArgumentNullException.ThrowIfNull(timeZone);
         if (startsAtUtc.Offset != TimeSpan.Zero)
         {
             throw new ArgumentException("Slot start must be in UTC.", nameof(startsAtUtc));
@@ -23,7 +25,7 @@ public sealed class Slot : Entity, ILocationScoped
         DoctorId = doctorId;
         StartsAtUtc = startsAtUtc;
         EndsAtUtc = startsAtUtc + Duration;
-        LocalDate = localDate;
+        LocalDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(startsAtUtc, timeZone).DateTime);
         IsBookable = true;
     }
 

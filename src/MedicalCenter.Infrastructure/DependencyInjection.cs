@@ -1,7 +1,11 @@
 using MedicalCenter.Application.Authentication;
+using MedicalCenter.Application.Doctors;
+using MedicalCenter.Application.Scheduling;
 using MedicalCenter.Infrastructure.Authentication;
+using MedicalCenter.Infrastructure.Doctors;
 using MedicalCenter.Infrastructure.Persistence;
 using MedicalCenter.Infrastructure.Persistence.Interceptors;
+using MedicalCenter.Infrastructure.Scheduling;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -31,6 +35,9 @@ public static class DependencyInjection
 
         services.AddScoped<ILoginLookup, LoginLookup>();
         services.AddSingleton<IPasswordVerifier, PasswordVerifier>();
+
+        services.AddScoped<IDoctorRepository, DoctorRepository>();
+        services.AddScoped<IScheduleRepository, ScheduleRepository>();
 
         return services;
     }

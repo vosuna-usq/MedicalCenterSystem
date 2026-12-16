@@ -1,6 +1,11 @@
+using System.Text.Json.Serialization;
+
+using MedicalCenter.Api.Errors;
 using MedicalCenter.Api.Security;
 using MedicalCenter.Application.Abstractions;
 using MedicalCenter.Application.Authentication;
+using MedicalCenter.Application.Doctors;
+using MedicalCenter.Application.Scheduling;
 using MedicalCenter.Infrastructure;
 using MedicalCenter.Infrastructure.Persistence;
 
@@ -56,9 +61,15 @@ builder.Services.AddRateLimiter(_ => { });
 builder.Services.AddOptions<RateLimiterOptions>()
     .Configure<IOptions<LoginRateLimit>>((options, limits) => LoginRateLimit.AddPolicy(options, limits.Value));
 
-builder.Services.AddControllers();
+builder.Services.AddScoped<SpecialistService>();
+builder.Services.AddScoped<ScheduleService>();
+
+// Enums travel as names ("Morning", "Monday"); numbers are refused, so "7" can't sneak in as a day.
+builder.Services.AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<MedicalCenterDbContext>("database");
 

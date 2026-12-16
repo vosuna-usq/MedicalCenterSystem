@@ -29,6 +29,7 @@
 - **Slot generation:**
   - Runs per location in that location's local time, using `TimeZoneInfo`, then converts to UTC.
   - It is **idempotent**: a unique index on `(doctor_id, starts_at_utc)` plus `INSERT … ON CONFLICT DO NOTHING`, so running it twice for the same week creates nothing new (spec: *idempotent weekly slot generation*).
+  - A location's administrator triggers it for one week at a time (`POST /admin/schedule/generate`), from the current clinic-local week up to 12 weeks ahead. Hours that already started are skipped. Automatic generation is OI-11.
 - `days_off.date` is a local `date`.
 - **API contract:**
   - Instants are ISO-8601 with an offset.
@@ -39,7 +40,7 @@
 
 - **Positive:** correct behaviour for any new location's time zone and across DST changes. Tests control time precisely.
 - **Negative / accepted risk:**
-  - A local time that DST skips (e.g. 02:00 on a spring-forward day) cannot occur inside clinic hours (08:00–19:00) in the zones we support. If that ever changes, the generator must skip invalid local times; a unit test documents this.
+  - A local time that DST skips (e.g. 02:00 on a spring-forward day) cannot occur inside clinic hours (08:00–19:00) in the zones we support. The generator already skips a local time that doesn't exist and takes the first occurrence of a repeated one; unit tests with a made-up zone that changes at 10:00 document both.
   - The Docker image must include time zone data (the official .NET images do).
 - **Follow-ups:** none.
 
