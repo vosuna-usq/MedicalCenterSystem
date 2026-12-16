@@ -34,7 +34,7 @@ internal sealed partial class ApiExceptionHandler(IProblemDetailsService problem
             _ => (0, string.Empty, null),
         };
 
-        if (status == 0)
+        if (status == 0 || httpContext.Response.HasStarted)
         {
             return false;
         }
@@ -57,7 +57,18 @@ internal sealed partial class ApiExceptionHandler(IProblemDetailsService problem
             context.ProblemDetails.Extensions["code"] = code;
         }
 
-        return await problemDetails.TryWriteAsync(context).ConfigureAwait(false);
+        // OI-12: the service declines when the Accept header rules out JSON (and its WriteAsync then throws), which
+        // would turn a mapped 404/409/422 into a 500. Once a status is mapped, the client gets ProblemDetails anyway.
+        if (!await problemDetails.TryWriteAsync(context).ConfigureAwait(false))
+        {
+            await httpContext.Response.WriteAsJsonAsync(
+                context.ProblemDetails,
+                options: null,
+                contentType: "application/problem+json",
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return true;
     }
 
     /// <summary>The save interceptor (ADR-0002 layer 1) or Postgres RLS (layer 2, SQLSTATE 42501) refused a write.</summary>

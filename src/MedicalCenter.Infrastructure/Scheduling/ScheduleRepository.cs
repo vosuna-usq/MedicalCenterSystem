@@ -3,6 +3,7 @@ using MedicalCenter.Application.Scheduling;
 using MedicalCenter.Domain.Appointments;
 using MedicalCenter.Domain.Doctors;
 using MedicalCenter.Domain.Locations;
+using MedicalCenter.Domain.Notifications;
 using MedicalCenter.Domain.Scheduling;
 using MedicalCenter.Infrastructure.Persistence;
 
@@ -106,11 +107,11 @@ internal sealed class ScheduleRepository(MedicalCenterDbContext db) : IScheduleR
     public async Task<DayOffOutcome> RecordDayOffAsync(
         DayOff dayOff,
         DateTimeOffset nowUtc,
-        Action<Appointment> cancel,
+        Func<Appointment, Notification?> resolve,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dayOff);
-        ArgumentNullException.ThrowIfNull(cancel);
+        ArgumentNullException.ThrowIfNull(resolve);
 
         var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         await using (transaction.ConfigureAwait(false))
@@ -146,21 +147,22 @@ internal sealed class ScheduleRepository(MedicalCenterDbContext db) : IScheduleR
                 """,
                 cancellationToken).ConfigureAwait(false);
 
-            // A new statement, so it sees every booking that committed while the update waited. Only appointments
-            // that still hold the slot and haven't started; a pending hold that already lapsed is left to the
-            // eligibility worker, which resolves it as Expired.
+            // A new statement, so it sees every booking that committed while the update waited. Every appointment
+            // that still holds a slot that hasn't started, including pending holds that lapsed (resolve expires them).
             var appointments = await db.Appointments
                 .Where(a => a.DoctorId == dayOff.DoctorId
                     && HoldingStatuses.Contains(a.Status)
                     && a.StartsAtUtc > nowUtc
-                    && !(a.Status == AppointmentStatus.PendingEligibility && a.HoldExpiresAtUtc <= nowUtc)
                     && db.Slots.Any(s => s.Id == a.SlotId && s.LocalDate == dayOff.Date))
                 .OrderBy(a => a.StartsAtUtc)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
 
             foreach (var appointment in appointments)
             {
-                cancel(appointment);
+                if (resolve(appointment) is { } notification)
+                {
+                    db.Notifications.Add(notification);
+                }
             }
 
             // The xmin token on appointments fails this save if the eligibility worker changed one meanwhile; the

@@ -58,6 +58,8 @@ public sealed class Appointment : Entity, ILocationScoped
     public static Appointment Hold(Slot slot, Guid patientId, DateTimeOffset nowUtc, TimeSpan holdDuration)
     {
         ArgumentNullException.ThrowIfNull(slot);
+        // OI-03: a zero or negative hold would expire the booking on creation and the worker would release it.
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(holdDuration, TimeSpan.Zero);
         slot.EnsureCanBeBooked(nowUtc);
 
         var expires = nowUtc + holdDuration;
@@ -69,6 +71,10 @@ public sealed class Appointment : Entity, ILocationScoped
         return new Appointment(slot, patientId, nowUtc, expires);
     }
 
+    /// <summary>
+    /// An insurer call that gave no definitive answer. A call that did answer is counted by <see cref="Confirm"/> or
+    /// <see cref="Reject"/> instead, so each call counts once.
+    /// </summary>
     public void RecordEligibilityAttempt(DateTimeOffset nowUtc)
     {
         EnsureStatus(AppointmentStatus.PendingEligibility, "record an eligibility attempt for");
@@ -88,6 +94,8 @@ public sealed class Appointment : Entity, ILocationScoped
             throw new DomainException("appointment.hold_expired", "The reservation expired before it could be confirmed.");
         }
 
+        EligibilityAttempts++; // the call that answered "eligible" is an attempt, as for Reject
+        LastEligibilityAttemptAtUtc = nowUtc;
         Status = AppointmentStatus.Confirmed;
         ConfirmedAtUtc = nowUtc;
         HoldExpiresAtUtc = null;
@@ -97,6 +105,7 @@ public sealed class Appointment : Entity, ILocationScoped
     public void Reject(string reason, DateTimeOffset nowUtc)
     {
         EnsureStatus(AppointmentStatus.PendingEligibility, "reject");
+        EligibilityAttempts++; // OI-04: a "not eligible" answer is an attempt too.
         Status = AppointmentStatus.Rejected;
         StatusReason = reason;
         HoldExpiresAtUtc = null;

@@ -4,6 +4,7 @@ using MedicalCenter.Application.Scheduling;
 using MedicalCenter.Domain.Appointments;
 using MedicalCenter.Domain.Doctors;
 using MedicalCenter.Domain.Locations;
+using MedicalCenter.Domain.Notifications;
 using MedicalCenter.Domain.Scheduling;
 using MedicalCenter.Domain.Users;
 
@@ -68,6 +69,7 @@ internal sealed class FakeSchedule(Location location, FakeDoctors doctors) : ISc
     public List<Slot> Slots { get; } = [];
     public List<DayOff> DaysOff { get; } = [];
     public List<Appointment> AppointmentsToCancel { get; } = [];
+    public List<Notification> Notifications { get; } = [];
 
     public Task<Location?> FindLocationAsync(Guid locationId, CancellationToken cancellationToken) =>
         Task.FromResult(locationId == location.Id ? location : null);
@@ -104,11 +106,11 @@ internal sealed class FakeSchedule(Location location, FakeDoctors doctors) : ISc
     public Task<DayOffOutcome> RecordDayOffAsync(
         DayOff dayOff,
         DateTimeOffset nowUtc,
-        Action<Appointment> cancel,
+        Func<Appointment, Notification?> resolve,
         CancellationToken cancellationToken)
     {
         DaysOff.Add(dayOff);
-        AppointmentsToCancel.ForEach(cancel);
+        Notifications.AddRange(AppointmentsToCancel.Select(resolve).OfType<Notification>());
         return Task.FromResult(new DayOffOutcome(Slots.Count(s => s.LocalDate == dayOff.Date), AppointmentsToCancel));
     }
 }
