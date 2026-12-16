@@ -12,7 +12,7 @@ public sealed class DayOff : Entity, ILocationScoped
         LocationId = locationId;
         DoctorId = doctorId;
         Date = date;
-        Reason = reason;
+        Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         CreatedAtUtc = createdAtUtc;
     }
 

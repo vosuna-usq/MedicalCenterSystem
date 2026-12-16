@@ -18,19 +18,10 @@ public sealed class Doctor : Entity, ILocationScoped
         bool coversSundayEmergencies,
         Guid? id = null)
     {
-        if (workingDays == WorkingDays.None)
-        {
-            throw new DomainException("doctor.no_working_days", "A doctor must work at least one day.");
-        }
-
         Id = id ?? Guid.CreateVersion7();
         LocationId = locationId;
-        SpecialtyId = specialtyId;
-        FirstName = firstName;
-        LastName = lastName;
-        Shift = shift;
-        WorkingDays = workingDays;
-        CoversSundayEmergencies = coversSundayEmergencies;
+        UpdateDetails(firstName, lastName, specialtyId, coversSundayEmergencies);
+        ChangeSchedule(shift, workingDays);
         IsActive = true;
     }
 
@@ -47,6 +38,45 @@ public sealed class Doctor : Entity, ILocationScoped
     public bool IsActive { get; private set; }
 
     public string FullName => $"{FirstName} {LastName}";
+
+    /// <summary>Name, specialty and the Sunday flag. The location never changes: a move is a new doctor record.</summary>
+    public void UpdateDetails(string firstName, string lastName, Guid specialtyId, bool coversSundayEmergencies)
+    {
+        if (string.IsNullOrWhiteSpace(firstName) || string.IsNullOrWhiteSpace(lastName))
+        {
+            throw new DomainException("doctor.name_required", "A doctor needs a first and a last name.");
+        }
+
+        FirstName = firstName.Trim();
+        LastName = lastName.Trim();
+        SpecialtyId = specialtyId;
+        CoversSundayEmergencies = coversSundayEmergencies;
+    }
+
+    /// <summary>
+    /// Shift and working days (BR-01). Slots already generated are not touched: the caller refuses the change while
+    /// the doctor has future slots, so no slot is left outside the new schedule.
+    /// </summary>
+    public void ChangeSchedule(Shift shift, WorkingDays workingDays)
+    {
+        if (!Enum.IsDefined(shift))
+        {
+            throw new DomainException("doctor.invalid_shift", "The shift must be Morning or Afternoon.");
+        }
+
+        if (workingDays == WorkingDays.None)
+        {
+            throw new DomainException("doctor.no_working_days", "A doctor must work at least one day.");
+        }
+
+        if (!workingDays.IsValid())
+        {
+            throw new DomainException("doctor.invalid_working_day", "Working days run Monday to Saturday.");
+        }
+
+        Shift = shift;
+        WorkingDays = workingDays;
+    }
 
     /// <summary>BR-01: slots exist only inside the doctor's shift and working days.</summary>
     public bool WorksAt(DateOnly localDate, TimeOnly localStart)
