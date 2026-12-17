@@ -19,6 +19,7 @@ public static class DependencyInjection
 {
     private static readonly LocationScopeConnectionInterceptor ConnectionInterceptor = new();
     private static readonly LocationScopeSaveChangesInterceptor SaveChangesInterceptor = new();
+    private static readonly AuditSaveChangesInterceptor AuditInterceptor = new();
 
     /// <summary>
     /// Registers persistence. <paramref name="connectionStringName"/> selects the database role:
@@ -49,5 +50,6 @@ public static class DependencyInjection
         options
             .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history"))
             .UseSnakeCaseNamingConvention()
-            .AddInterceptors(ConnectionInterceptor, SaveChangesInterceptor);
+            // Order matters: changes are checked against the caller's scope before they are audited (OI-28).
+            .AddInterceptors(ConnectionInterceptor, SaveChangesInterceptor, AuditInterceptor);
 }

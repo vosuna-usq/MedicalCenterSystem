@@ -64,7 +64,7 @@ Status: **Mitigated** (in place and tested), **Partial** (in place, with a known
 | T-10 | Info. disclosure | A stolen token is replayed | 60-minute lifetime; the SPA keeps the token in memory, never in `localStorage` or a cookie (`auth.service.ts`), so a reload signs out and an injected script can't read it from storage. | Accepted: no refresh tokens and no revocation before expiry (ADR-0005). |
 | T-11 | Info. disclosure | Error responses or logs leak internals or personal data | Mapped exceptions become ProblemDetails with a stable `code`; anything else is a bare 500. Logs carry IDs (appointment, patient, user), never e-mails, medical IDs or passwords. | Mitigated |
 | T-12 | Tampering | SQL injection | EF Core LINQ, and `FromSql`/`ExecuteSqlAsync` with interpolated (parameterized) values only; no string-built SQL. CodeQL scans every PR. | Mitigated |
-| T-13 | Repudiation | "Who cancelled my appointment?" can't be answered | Every state change is logged with the appointment ID, the actor (patient, administrator or system) and the trace ID; appointments record their cancellation source; clinic cancellations write a `notifications` row. | Partial: logs go to stdout only, with no retention or tamper protection, and there is no audit table. |
+| T-13 | Repudiation | "Who cancelled my appointment?" can't be answered | An append-only `audit_log` records every change to doctors, days off and appointments, with the actor, time and trace ID, in the same transaction as the change ([ADR-0008](adr/0008-audit-trail.md)). The database pins each row to the session's actor and location, `app_user` can only insert, and a trigger refuses updates and deletes for every role. State changes are also logged with the same trace ID. | Partial: raw-SQL writes (slot generation, blocking a day's slots) aren't audited; logs go to stdout only (OI-28); no screen reads the trail (OI-29). |
 | T-14 | Denial of service | Request floods; large or slow requests | Kestrel's default request limits; paged list endpoints; weeks bounded to 52 back and 12 ahead (OI-13). | Partial: no rate limit on authenticated routes; OI-15 (day-off history unpaged). |
 | T-15 | Elevation | Another site calls the API from a user's browser (CORS / CSRF) | CORS allows only the configured origins (`SpaCors`, validated at start-up). The token travels in the `Authorization` header, not a cookie, so the browser never attaches it on its own. | Mitigated |
 
@@ -113,7 +113,7 @@ Status: **Mitigated** (in place and tested), **Partial** (in place, with a known
 | Last write wins on doctors | T-09 | OI-14 | Backlog |
 | Inline styles allowed by the CSP | T-16 | OI-24 | Backlog |
 | The simulator's `/faults` and PostgreSQL are published on every interface | T-17, T-18 | OI-18, OI-27 | Before any shared environment |
-| No audit table; logs only, on stdout | T-13 | OI-28 | With observability |
+| Logs aren't retained; the audit trail has no reader but SQL | T-13 | OI-28, OI-29 | With observability; backlog |
 | The worker's lease isn't checked against its timeouts | T-24 | OI-19 | Load test |
 
 ## Before production

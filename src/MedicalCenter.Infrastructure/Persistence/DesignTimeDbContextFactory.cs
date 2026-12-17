@@ -12,6 +12,6 @@ internal sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<M
     {
         var options = new DbContextOptionsBuilder<MedicalCenterDbContext>();
         DependencyInjection.ConfigureDbContext(options, "Host=localhost;Database=medical_center;Username=app_owner");
-        return new MedicalCenterDbContext(options.Options, new SystemCurrentUser());
+        return new MedicalCenterDbContext(options.Options, new SystemCurrentUser(), TimeProvider.System);
     }
 }
