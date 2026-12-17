@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="MedicalCenter.UnitTests" />
+    <InternalsVisibleTo Include="MedicalCenter.IntegrationTests" />
   </ItemGroup>
 
 </Project>

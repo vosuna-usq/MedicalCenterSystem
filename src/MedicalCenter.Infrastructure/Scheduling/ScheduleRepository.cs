@@ -149,11 +149,19 @@ internal sealed class ScheduleRepository(MedicalCenterDbContext db) : IScheduleR
 
             // A new statement, so it sees every booking that committed while the update waited. Every appointment
             // that still holds a slot that hasn't started, including pending holds that lapsed (resolve expires them).
+            // FOR UPDATE: a booking whose insurer call is still running saves its eligibility outcome after its hold
+            // committed; locking the rows makes that save wait for this transaction and then lose on xmin (the
+            // booking answers with the clinic's cancellation), instead of this day off failing with a 409.
+            // xmin is a system column (not in *), mapped as Version.
             var appointments = await db.Appointments
-                .Where(a => a.DoctorId == dayOff.DoctorId
-                    && HoldingStatuses.Contains(a.Status)
-                    && a.StartsAtUtc > nowUtc
-                    && db.Slots.Any(s => s.Id == a.SlotId && s.LocalDate == dayOff.Date))
+                .FromSql($"""
+                    SELECT *, xmin FROM appointments
+                    WHERE doctor_id = {dayOff.DoctorId}
+                      AND starts_at_utc > {nowUtc}
+                      AND slot_id IN (SELECT id FROM slots WHERE doctor_id = {dayOff.DoctorId} AND local_date = {dayOff.Date})
+                    FOR UPDATE
+                    """)
+                .Where(a => HoldingStatuses.Contains(a.Status))
                 .OrderBy(a => a.StartsAtUtc)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -165,8 +173,7 @@ internal sealed class ScheduleRepository(MedicalCenterDbContext db) : IScheduleR
                 }
             }
 
-            // The xmin token on appointments fails this save if the eligibility worker changed one meanwhile; the
-            // whole transaction then rolls back and the request can simply be retried.
+            // The rows are locked, so no one else can have changed them since they were read.
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 

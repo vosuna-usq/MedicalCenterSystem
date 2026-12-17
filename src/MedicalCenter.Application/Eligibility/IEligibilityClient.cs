@@ -1,14 +1,15 @@
 namespace MedicalCenter.Application.Eligibility;
 
 /// <summary>
-/// The insurer's eligibility check (ADR-0004). Called after the booking commits, never inside its transaction.
-/// Not wired yet: until the eligibility integration lands, bookings stay <c>PendingEligibility</c> (202 Accepted).
+/// The insurer's eligibility check (ADR-0004), behind the resilience pipeline. Called after the booking commits,
+/// never inside its transaction, and by the reconciliation worker for holds still pending.
 /// </summary>
 public interface IEligibilityClient
 {
     /// <summary>
     /// Returns the insurer's answer, or <see cref="EligibilityOutcome.Unknown"/> when it couldn't answer within the
-    /// resilience budget (timeout, errors, 429, open circuit). Never throws for insurer failures.
+    /// resilience budget (timeout, errors, 429, open circuit). Never throws for insurer failures; only the caller's
+    /// own cancellation surfaces, as <see cref="OperationCanceledException"/>.
     /// </summary>
     Task<EligibilityOutcome> CheckAsync(string medicalId, CancellationToken cancellationToken);
 }

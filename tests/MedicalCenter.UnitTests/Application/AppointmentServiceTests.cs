@@ -1,6 +1,7 @@
 using MedicalCenter.Application.Abstractions;
 using MedicalCenter.Application.Appointments;
 using MedicalCenter.Application.Common;
+using MedicalCenter.Application.Eligibility;
 using MedicalCenter.Application.Scheduling;
 using MedicalCenter.Domain.Appointments;
 using MedicalCenter.Domain.Common;
@@ -22,6 +23,7 @@ public sealed class AppointmentServiceTests
 
     private readonly FakeAppointments appointments = new();
     private readonly FakeDoctors doctors = new();
+    private readonly FakeInsurer insurer = new();
     private readonly Doctor doctor;
     private readonly Slot tomorrow;
 
@@ -36,22 +38,65 @@ public sealed class AppointmentServiceTests
     private AppointmentService Service(ICurrentUser? user = null) => new(
         appointments,
         new FakeSchedule(Central, doctors),
+        insurer,
         user ?? new FakeUser(UserRole.Patient, patientId: PatientId),
         new FixedTime(Now),
         new BookingOptions { HoldDuration = TimeSpan.FromMinutes(15) },
         NullLogger<AppointmentService>.Instance);
 
     [Fact]
-    public async Task Booking_holds_the_slot_for_the_signed_in_patient_pending_eligibility()
+    public async Task Booking_keeps_the_slot_held_pending_eligibility_when_the_insurer_cannot_answer()
     {
+        insurer.Outcome = EligibilityOutcome.Unknown;
+
         var result = await Service().BookAsync(tomorrow.Id, CancellationToken.None);
 
         var held = Assert.Single(appointments.Appointments);
         Assert.Equal(PatientId, held.PatientId);
         Assert.Equal(AppointmentStatus.PendingEligibility, result.Status);
         Assert.Equal(Now + TimeSpan.FromMinutes(15), held.HoldExpiresAtUtc);
+        Assert.Equal(1, held.EligibilityAttempts);
         Assert.Equal(9, result.LocalStart.Hour);
         Assert.Equal(TimeSpan.FromHours(-6), result.LocalStart.Offset);
+        Assert.Equal(["MC-PATIENT"], insurer.Calls);
+        Assert.Equal(1, appointments.Saves);
+    }
+
+    [Fact]
+    public async Task Booking_an_eligible_patient_confirms_the_appointment()
+    {
+        insurer.Outcome = EligibilityOutcome.Eligible;
+
+        var result = await Service().BookAsync(tomorrow.Id, CancellationToken.None);
+
+        Assert.Equal(AppointmentStatus.Confirmed, result.Status);
+        Assert.Null(result.HoldExpiresAtUtc);
+        Assert.Equal(1, appointments.Saves);
+    }
+
+    [Fact]
+    public async Task Booking_a_patient_who_is_not_eligible_rejects_it_and_releases_the_slot()
+    {
+        insurer.Outcome = EligibilityOutcome.NotEligible;
+
+        var result = await Service().BookAsync(tomorrow.Id, CancellationToken.None);
+
+        Assert.Equal(AppointmentStatus.Rejected, result.Status);
+        Assert.Equal(EligibilityTransitions.NotEligibleReason, result.StatusReason);
+        Assert.False(Assert.Single(appointments.Appointments).Status.HoldsSlot());
+    }
+
+    [Fact]
+    public async Task When_the_worker_resolves_the_hold_first_booking_returns_the_workers_result()
+    {
+        insurer.Outcome = EligibilityOutcome.Unknown;
+        appointments.StatusSavedByOtherWriter = AppointmentStatus.Confirmed;
+
+        var result = await Service().BookAsync(tomorrow.Id, CancellationToken.None);
+
+        // The response is read back from the store, not taken from the discarded local change.
+        Assert.Equal(AppointmentStatus.Confirmed, result.Status);
+        Assert.Equal(0, appointments.Saves);
     }
 
     [Fact]
@@ -224,6 +269,8 @@ public sealed class AppointmentServiceTests
         public SlotSearchQuery? LastSearch { get; private set; }
         public int SearchResultSize { get; set; }
         public int Saves { get; private set; }
+        public AppointmentStatus? StatusSavedByOtherWriter { get; set; }
+        private Dictionary<Guid, AppointmentStatus> StoredStatus { get; } = [];
 
         public Appointment Hold(Slot slot, Guid patientId, DateTimeOffset nowUtc)
         {
@@ -260,7 +307,7 @@ public sealed class AppointmentServiceTests
                     && (query.DoctorId is null || a.DoctorId == query.DoctorId))
                 .Take(query.Take)
                 .Select(a => new AppointmentRow(
-                    a.Id, a.Status, a.SlotId, a.LocationId, Central.Name, Central.TimeZone, a.DoctorId, "Ana", "Ruiz",
+                    a.Id, StoredStatus.GetValueOrDefault(a.Id, a.Status), a.SlotId, a.LocationId, Central.Name, Central.TimeZone, a.DoctorId, "Ana", "Ruiz",
                     "Cardiology", a.PatientId, "Pat", "Ient", a.StartsAtUtc, a.StartsAtUtc + Slot.Duration,
                     a.HoldExpiresAtUtc, a.CancelledBy, a.StatusReason))]);
         }
@@ -269,6 +316,41 @@ public sealed class AppointmentServiceTests
         {
             Saves++;
             return Task.CompletedTask;
+        }
+
+        public Task<bool> TrySaveTransitionAsync(Appointment appointment, CancellationToken cancellationToken)
+        {
+            if (StatusSavedByOtherWriter is { } other)
+            {
+                // Another writer won the xmin race: the stored row holds its status, and this change is discarded.
+                StoredStatus[appointment.Id] = other;
+                return Task.FromResult(false);
+            }
+
+            Saves++;
+            return Task.FromResult(true);
+        }
+
+        public Task<string?> FindMedicalIdAsync(Guid patientId, CancellationToken cancellationToken) =>
+            Task.FromResult<string?>(patientId == PatientId ? "MC-PATIENT" : null);
+
+        public Task<IReadOnlyList<Appointment>> ExpireLapsedHoldsAsync(DateTimeOffset nowUtc, int batchSize, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<PendingEligibilityCheck>> ClaimPendingChecksAsync(
+            DateTimeOffset nowUtc, TimeSpan lease, int batchSize, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class FakeInsurer : IEligibilityClient
+    {
+        public EligibilityOutcome Outcome { get; set; }
+        public List<string> Calls { get; } = [];
+
+        public Task<EligibilityOutcome> CheckAsync(string medicalId, CancellationToken cancellationToken)
+        {
+            Calls.Add(medicalId);
+            return Task.FromResult(Outcome);
         }
     }
 }

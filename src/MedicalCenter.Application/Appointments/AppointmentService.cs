@@ -1,5 +1,6 @@
 using MedicalCenter.Application.Abstractions;
 using MedicalCenter.Application.Common;
+using MedicalCenter.Application.Eligibility;
 using MedicalCenter.Application.Scheduling;
 using MedicalCenter.Domain.Appointments;
 using MedicalCenter.Domain.Common;
@@ -12,11 +13,12 @@ namespace MedicalCenter.Application.Appointments;
 /// <summary>
 /// Slot search, booking and cancellation for patients (BR-03, BR-04), and the location's appointments for its
 /// administrator (BR-06). Every booking starts as <see cref="AppointmentStatus.PendingEligibility"/> holding the
-/// slot (ADR-0004); the insurer check resolves it later.
+/// slot, and the insurer is asked once the hold has committed (ADR-0004).
 /// </summary>
 public sealed partial class AppointmentService(
     IAppointmentRepository appointments,
     IScheduleRepository schedule,
+    IEligibilityClient eligibility,
     ICurrentUser currentUser,
     TimeProvider time,
     BookingOptions options,
@@ -67,8 +69,10 @@ public sealed partial class AppointmentService(
     }
 
     /// <summary>
-    /// Holds the slot for the signed-in patient (ADR-0003 transaction). Of two simultaneous bookings exactly one
-    /// succeeds; the other gets a 409.
+    /// Holds the slot for the signed-in patient (ADR-0003 transaction; of two simultaneous bookings exactly one
+    /// succeeds, the other gets a 409), then asks the insurer outside that transaction (ADR-0004). The returned
+    /// status says how it ended: <c>Confirmed</c>, <c>Rejected</c> (slot released) or still <c>PendingEligibility</c>
+    /// when the insurer couldn't answer, for the reconciliation worker to resolve.
     /// </summary>
     public async Task<AppointmentDto> BookAsync(Guid slotId, CancellationToken cancellationToken)
     {
@@ -81,6 +85,23 @@ public sealed partial class AppointmentService(
             slot => Appointment.Hold(slot, patientId, nowUtc, options.HoldDuration),
             cancellationToken).ConfigureAwait(false);
         LogHeld(logger, appointment.Id, slotId, patientId, appointment.HoldExpiresAtUtc);
+
+        var medicalId = await appointments.FindMedicalIdAsync(patientId, cancellationToken).ConfigureAwait(false);
+        var outcome = string.IsNullOrWhiteSpace(medicalId)
+            ? EligibilityOutcome.Unknown
+            : await eligibility.CheckAsync(medicalId, cancellationToken).ConfigureAwait(false);
+
+        // The appointment is still tracked from the hold. The worker leaves a new hold alone for one interval, so a
+        // conflict here is rare; if the worker (or the patient's cancel) got there first, its state is the answer.
+        EligibilityTransitions.Apply(appointment, outcome, time.GetUtcNow());
+        if (await appointments.TrySaveTransitionAsync(appointment, cancellationToken).ConfigureAwait(false))
+        {
+            LogEligibilityResolved(logger, appointment.Id, outcome, appointment.Status);
+        }
+        else
+        {
+            LogEligibilityConflict(logger, appointment.Id, outcome);
+        }
 
         return await GetMineAsync(appointment.Id, cancellationToken).ConfigureAwait(false);
     }
@@ -295,6 +316,14 @@ public sealed partial class AppointmentService(
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Appointment {AppointmentId} holds slot {SlotId} for patient {PatientId} pending eligibility until {HoldExpiresAtUtc}")]
     private static partial void LogHeld(ILogger logger, Guid appointmentId, Guid slotId, Guid patientId, DateTimeOffset? holdExpiresAtUtc);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Appointment {AppointmentId}: insurer outcome {Outcome} at booking, now {Status}")]
+    private static partial void LogEligibilityResolved(ILogger logger, Guid appointmentId, EligibilityOutcome outcome, AppointmentStatus status);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Appointment {AppointmentId}: insurer outcome {Outcome} at booking not applied, the appointment changed meanwhile")]
+    private static partial void LogEligibilityConflict(ILogger logger, Guid appointmentId, EligibilityOutcome outcome);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Appointment {AppointmentId} released by patient {PatientId} as {Status}")]
     private static partial void LogReleasedByPatient(ILogger logger, Guid appointmentId, Guid patientId, AppointmentStatus status);

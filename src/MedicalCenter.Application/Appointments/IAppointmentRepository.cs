@@ -29,7 +29,38 @@ public interface IAppointmentRepository
 
     /// <summary>Throws <c>DbUpdateConcurrencyException</c> (409) if another writer changed the row meanwhile.</summary>
     Task SaveChangesAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Saves an eligibility transition of a tracked appointment. Returns false, discarding the change, when another
+    /// writer changed the row first (the <c>xmin</c> token): the request and the worker never both win.
+    /// </summary>
+    Task<bool> TrySaveTransitionAsync(Appointment appointment, CancellationToken cancellationToken);
+
+    /// <summary>The patient's medical ID, as the insurer knows them; null if the caller can't see the patient.</summary>
+    Task<string?> FindMedicalIdAsync(Guid patientId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Worker, step 1: in one short transaction, takes up to <paramref name="batchSize"/> pending holds that lapsed by
+    /// <paramref name="nowUtc"/> (<c>FOR UPDATE SKIP LOCKED</c>, so instances never share a row), expires them and
+    /// commits. Returns the expired appointments.
+    /// </summary>
+    Task<IReadOnlyList<Appointment>> ExpireLapsedHoldsAsync(DateTimeOffset nowUtc, int batchSize, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Worker, step 2: in one short transaction, takes up to <paramref name="batchSize"/> live pending holds whose last
+    /// insurer call (or, before any, the booking) is older than <paramref name="lease"/> (<c>FOR UPDATE SKIP LOCKED</c>),
+    /// stamps <c>last_eligibility_attempt_at_utc</c> with <paramref name="nowUtc"/> as a lease, and commits. No row lock
+    /// is held while the insurer is asked; another instance skips these rows until the lease runs out.
+    /// </summary>
+    Task<IReadOnlyList<PendingEligibilityCheck>> ClaimPendingChecksAsync(
+        DateTimeOffset nowUtc,
+        TimeSpan lease,
+        int batchSize,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>A pending hold claimed for an insurer re-check.</summary>
+public sealed record PendingEligibilityCheck(Guid AppointmentId, string MedicalId);
 
 /// <param name="FirstDate">First clinic-local date, inclusive.</param>
 /// <param name="LastDate">Last clinic-local date, inclusive.</param>

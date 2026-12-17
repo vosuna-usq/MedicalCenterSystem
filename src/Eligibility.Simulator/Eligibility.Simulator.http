@@ -1,1 +1,24 @@
-GET http://localhost:5090/health
+@Simulator = http://localhost:5090
+
+GET {{Simulator}}/health
+
+###
+POST {{Simulator}}/eligibility
+Content-Type: application/json
+
+{ "medicalId": "MC-0000001" }
+
+###
+GET {{Simulator}}/faults
+
+### Insurer down. PUT replaces the whole profile: fields left out take their defaults (OI-21).
+PUT {{Simulator}}/faults
+Content-Type: application/json
+
+{ "down": true }
+
+### Healthy: fast, no faults
+PUT {{Simulator}}/faults
+Content-Type: application/json
+
+{ "minLatencyMs": 100, "maxLatencyMs": 300, "serverErrorRate": 0, "tooManyRequestsRate": 0 }
