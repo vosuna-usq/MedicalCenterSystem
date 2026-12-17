@@ -1,13 +1,16 @@
 using System.Text.Json.Serialization;
 
+using MedicalCenter.Api.Eligibility;
 using MedicalCenter.Api.Errors;
 using MedicalCenter.Api.Security;
 using MedicalCenter.Application.Abstractions;
 using MedicalCenter.Application.Appointments;
 using MedicalCenter.Application.Authentication;
 using MedicalCenter.Application.Doctors;
+using MedicalCenter.Application.Eligibility;
 using MedicalCenter.Application.Scheduling;
 using MedicalCenter.Infrastructure;
+using MedicalCenter.Infrastructure.Eligibility;
 using MedicalCenter.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -18,7 +21,8 @@ using Microsoft.IdentityModel.Tokens;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+// Requests get the JWT caller; only the eligibility worker's own scopes get the system user (SystemIdentity).
+builder.Services.AddCurrentUser();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // Authentication (ADR-0005). ValidateOnStart: without a valid signing key the API fails at start-up, not on first login.
@@ -73,6 +77,18 @@ builder.Services.AddOptions<BookingOptions>()
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<BookingOptions>>().Value);
 builder.Services.AddScoped<AppointmentService>();
 builder.Services.AddScoped<DoctorAgendaService>();
+
+// Insurance eligibility (ADR-0004): the insurer behind a resilience pipeline, and the worker that resolves pending
+// holds. Both option sections are validated at start-up; Eligibility:BaseUrl is required.
+builder.Services.AddEligibilityClient(builder.Configuration);
+builder.Services.AddOptions<EligibilityReconciliationOptions>()
+    .Bind(builder.Configuration.GetSection(EligibilityReconciliationOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<EligibilityReconciliationOptions>>().Value);
+builder.Services.AddScoped<EligibilityReconciliationService>();
+builder.Services.AddSingleton<EligibilityReconciliationWorker>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<EligibilityReconciliationWorker>());
 
 // Enums travel as names ("Morning", "Monday"); numbers are refused, so "7" can't sneak in as a day.
 builder.Services.AddControllers()

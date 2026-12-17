@@ -2,12 +2,15 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 
+using MedicalCenter.Api.Eligibility;
 using MedicalCenter.Application.Abstractions;
 using MedicalCenter.Infrastructure;
+using MedicalCenter.Infrastructure.Eligibility;
 using MedicalCenter.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,7 +23,8 @@ namespace MedicalCenter.IntegrationTests;
 /// <summary>
 /// The real API against a real Postgres in a container, prepared exactly as in production: the migrator's
 /// initializer runs as the owner (role, migrations with grants and RLS, seed), and the API connects as
-/// <c>app_user</c>, so row-level security is in force.
+/// <c>app_user</c>, so row-level security is in force. The insurer is <see cref="FakeInsurer"/> (down unless a test
+/// says otherwise), and the reconciliation worker's timer is off: tests run a pass with <see cref="RunEligibilityPassAsync"/>.
 /// </summary>
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
@@ -34,6 +38,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         .Build();
 
     public string OwnerConnectionString => database.GetConnectionString();
+
+    /// <summary>The insurer every eligibility call reaches. Tests that change it restore <see cref="FakeInsurer.Mode.Down"/>.</summary>
+    public FakeInsurer Insurer { get; } = new();
 
     public string AppUserConnectionString => new NpgsqlConnectionStringBuilder(OwnerConnectionString)
     {
@@ -71,6 +78,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await DisposeAsync();
         await database.DisposeAsync();
+        Insurer.Dispose();
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -79,7 +87,22 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("ConnectionStrings:MedicalCenter", AppUserConnectionString);
         builder.UseSetting("Jwt:SigningKey", Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
         builder.UseSetting("LoginRateLimit:PermitLimit", "100000");
+
+        // Short budgets so "down" and "timing out" cost about a second, and a circuit that never opens across tests.
+        builder.UseSetting("Eligibility:BaseUrl", "http://insurer.test");
+        builder.UseSetting("Eligibility:TotalTimeout", "00:00:01");
+        builder.UseSetting("Eligibility:AttemptTimeout", "00:00:00.300");
+        builder.UseSetting("Eligibility:RetryBaseDelay", "00:00:00.010");
+        builder.UseSetting("Eligibility:CircuitBreakerMinimumThroughput", "10000");
+        builder.UseSetting("EligibilityReconciliation:Enabled", "false");
+        builder.ConfigureTestServices(services => services
+            .AddHttpClient(EligibilityRegistration.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => Insurer));
     }
+
+    /// <summary>One reconciliation pass, as the timer would run it.</summary>
+    public Task<MedicalCenter.Application.Eligibility.ReconciliationResult> RunEligibilityPassAsync() =>
+        Services.GetRequiredService<EligibilityReconciliationWorker>().RunOnceAsync(CancellationToken.None);
 
     /// <summary>An HTTP client signed in as a seeded account.</summary>
     public async Task<HttpClient> SignInAsync(string email)

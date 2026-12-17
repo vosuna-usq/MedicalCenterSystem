@@ -66,6 +66,16 @@ We **take the slot first and call the insurer after**:
 - Hold expired → `Expired`, which releases the slot. **This guarantees no slot is blocked forever**, even if the insurer never comes back.
 - Every transition is logged with the appointment ID and trace ID, so the clinic can answer "what happened to this appointment?" (a spec quality expectation).
 
+**Implementation notes (2026-12-16):**
+- **No row lock across the insurer call.** Each pass runs two short transactions, then calls the insurer outside any transaction:
+  1. Lapsed holds are taken `FOR UPDATE SKIP LOCKED`, expired and committed.
+  2. Live pending holds are claimed `FOR UPDATE SKIP LOCKED`, and `last_eligibility_attempt_at_utc` is stamped as a **lease**; the claim then commits. A hold is due only once its last attempt (or, before any, its booking) is older than one interval, so other instances skip claimed rows, and the worker never races a booking whose own insurer call is still running.
+  3. The insurer calls run in parallel (bounded), and each transition is saved on its own. `xmin` makes a racing patient cancel, booking or day off win cleanly: the loser's change is discarded and logged.
+- **System identity.** The worker's DI scopes are created by `SystemIdentity.CreateSystemScope()`, which marks the scope so `ICurrentUser` resolves to `SystemCurrentUser`. Request scopes always get the JWT caller: the marker can only be set in code, before the scope resolves anything, and never while an HTTP request is in flight.
+- **Day off.** A day off locks the appointments it cancels (`FOR UPDATE`). A booking still waiting on the insurer then loses its save on `xmin` and answers with the clinic's cancellation, instead of the day off failing with a 409.
+- **Rare outcomes at booking.** If the appointment ended up neither confirmed nor rejected (still pending, or cancelled meanwhile by a day off), booking answers `202` with `Location`; the client reads the final state there.
+- **Simulator.** `src/Eligibility.Simulator` reproduces the brief's insurer (100 ms–3 s, about 20% `500`, about 5% `429` with `Retry-After`; a medical ID ending in `X` is not eligible). `PUT /faults` switches latency, rates and a "down" mode at run time, for demos and the load test.
+
 **4. Appointment states:**
 - `PendingEligibility → Confirmed | Rejected | Expired | Cancelled`
 - `Confirmed → Cancelled | Completed`

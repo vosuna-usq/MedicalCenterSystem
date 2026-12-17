@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 using MedicalCenter.Api.Security;
 using MedicalCenter.Application.Appointments;
+using MedicalCenter.Domain.Appointments;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -32,11 +33,18 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
             cancellationToken);
 
     /// <summary>
-    /// Books a slot. The slot is held while insurance eligibility is checked (ADR-0004), so the answer is
-    /// <c>202 Accepted</c> with status <c>PendingEligibility</c>; follow <c>Location</c> for the outcome.
+    /// Books a slot: the slot is held first, then the insurer is asked (ADR-0004).
+    /// <list type="bullet">
+    /// <item><c>201 Created</c>: eligible, the appointment is <c>Confirmed</c>.</item>
+    /// <item><c>422</c> (<c>appointment.insurance_not_eligible</c>): not eligible, the appointment is <c>Rejected</c>
+    /// and the slot is free again.</item>
+    /// <item><c>202 Accepted</c>: the insurer couldn't answer in time; the slot stays held as
+    /// <c>PendingEligibility</c> and is resolved in the background. Follow <c>Location</c> for the outcome.</item>
+    /// </list>
     /// <c>409</c> if another patient holds the slot.
     /// </summary>
     [HttpPost("appointments")]
+    [ProducesResponseType<AppointmentDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<AppointmentDto>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -44,9 +52,15 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
     public async Task<IActionResult> Book(BookingRequest request, CancellationToken cancellationToken)
     {
         var appointment = await appointments.BookAsync(request.SlotId!.Value, cancellationToken);
-        return AcceptedAtAction(nameof(Get), new { appointmentId = appointment.Id }, appointment);
+        var location = new { appointmentId = appointment.Id };
+        return appointment.Status switch
+        {
+            AppointmentStatus.Confirmed => CreatedAtAction(nameof(Get), location, appointment),
+            AppointmentStatus.Rejected => NotEligible(appointment),
+            // Still pending (or, rarely, resolved otherwise meanwhile): the Location tells how it ends.
+            _ => AcceptedAtAction(nameof(Get), location, appointment),
+        };
     }
-
     /// <summary>The signed-in patient's appointments, newest first.</summary>
     [HttpGet("appointments/mine")]
     [ProducesResponseType<PagedResult<AppointmentDto>>(StatusCodes.Status200OK)]
@@ -58,6 +72,22 @@ public sealed class AppointmentsController(AppointmentService appointments) : Co
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<AppointmentDto> Get(Guid appointmentId, CancellationToken cancellationToken) =>
         await appointments.GetMineAsync(appointmentId, cancellationToken);
+
+    private ObjectResult NotEligible(AppointmentDto appointment)
+    {
+        var problem = ProblemDetailsFactory.CreateProblemDetails(
+            HttpContext,
+            StatusCodes.Status422UnprocessableEntity,
+            title: "Insurance not eligible.",
+            detail: "The insurer reports that the patient is not covered. The slot was released.");
+        problem.Extensions["code"] = "appointment.insurance_not_eligible";
+        problem.Extensions["appointmentId"] = appointment.Id;
+        return new ObjectResult(problem)
+        {
+            StatusCode = StatusCodes.Status422UnprocessableEntity,
+            ContentTypes = { "application/problem+json" },
+        };
+    }
 
     /// <summary>BR-04: cancels the patient's own future appointment; the slot is bookable again at once.</summary>
     [HttpPost("appointments/{appointmentId:guid}/cancel")]

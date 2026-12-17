@@ -201,6 +201,97 @@ internal sealed class AppointmentRepository(MedicalCenterDbContext db) : IAppoin
 
     public Task SaveChangesAsync(CancellationToken cancellationToken) => db.SaveChangesAsync(cancellationToken);
 
+    public async Task<bool> TrySaveTransitionAsync(Appointment appointment, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // The worker and the booking request (or a patient's cancel) raced on the same row; the other one won.
+            // EF logs this save as failed. It is rare: the worker leases rows, and leaves new holds alone for a pass.
+            db.Entry(appointment).State = EntityState.Detached;
+            return false;
+        }
+    }
+
+    public Task<string?> FindMedicalIdAsync(Guid patientId, CancellationToken cancellationToken) =>
+        db.Patients.Where(p => p.Id == patientId).Select(p => (string?)p.MedicalId).FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Appointment>> ExpireLapsedHoldsAsync(
+        DateTimeOffset nowUtc,
+        int batchSize,
+        CancellationToken cancellationToken)
+    {
+        var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using (transaction.ConfigureAwait(false))
+        {
+            // Served by ix_appointments_pending_hold_expiry. xmin is a system column (not in *), mapped as Version.
+            // SKIP LOCKED: a row another instance (or a booking of the
+            // same slot) is changing right now is left to it.
+            var lapsed = await db.Appointments
+                .FromSql($"""
+                    SELECT *, xmin FROM appointments
+                    WHERE status = 'PendingEligibility' AND hold_expires_at_utc <= {nowUtc}
+                    ORDER BY hold_expires_at_utc
+                    LIMIT {batchSize}
+                    FOR UPDATE SKIP LOCKED
+                    """)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+            foreach (var appointment in lapsed)
+            {
+                appointment.Expire(nowUtc);
+            }
+
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return lapsed;
+        }
+    }
+
+    public async Task<IReadOnlyList<PendingEligibilityCheck>> ClaimPendingChecksAsync(
+        DateTimeOffset nowUtc,
+        TimeSpan lease,
+        int batchSize,
+        CancellationToken cancellationToken)
+    {
+        var leasedBefore = nowUtc - lease;
+        var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using (transaction.ConfigureAwait(false))
+        {
+            // The lease: a hold is due once its last insurer call, or before any its booking (whose own call may still
+            // be running), is older than one interval. The oldest go first.
+            var claimed = await db.Appointments
+                .FromSql($"""
+                    SELECT *, xmin FROM appointments
+                    WHERE status = 'PendingEligibility'
+                      AND hold_expires_at_utc > {nowUtc}
+                      AND coalesce(last_eligibility_attempt_at_utc, created_at_utc) <= {leasedBefore}
+                    ORDER BY coalesce(last_eligibility_attempt_at_utc, created_at_utc)
+                    LIMIT {batchSize}
+                    FOR UPDATE SKIP LOCKED
+                    """)
+                .AsNoTracking()
+                .Join(db.Patients, a => a.PatientId, p => p.Id, (a, p) => new PendingEligibilityCheck(a.Id, p.MedicalId))
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+            if (claimed.Count > 0)
+            {
+                var ids = claimed.Select(c => c.AppointmentId).ToList();
+                await db.Appointments
+                    .Where(a => ids.Contains(a.Id))
+                    .ExecuteUpdateAsync(set => set.SetProperty(a => a.LastEligibilityAttemptAtUtc, nowUtc), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return claimed;
+        }
+    }
+
     /// <summary>
     /// UTC bounds that contain every instant whose clinic-local date is in [first, last]: local offsets lie within
     /// UTC-12 to UTC+14, so a day either side is enough. It lets the (location_id, starts_at_utc) indexes narrow the
