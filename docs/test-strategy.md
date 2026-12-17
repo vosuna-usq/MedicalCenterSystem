@@ -40,6 +40,7 @@ What each kind of test proves, where it lives, how to run it, and what nothing t
 | `AuthorizationTests` | A patient can't read or cancel another patient's appointment (404); an administrator of another location can't read or complete it; patients and doctors get 403 on administrator routes; **raw SQL as `app_user` with another location's scope returns no rows**, which proves RLS on its own (ADR-0002). |
 | `BookingConcurrencyTests` | Of simultaneous bookings of one slot exactly one wins, the rest get 409 (BR-03); cancelling frees the slot in the same commit (BR-04); a lapsed hold doesn't block the slot; a day off racing bookings leaves no appointment holding a slot that day (BR-05). |
 | `EligibilityTests` | Eligible → 201 Confirmed; not eligible → 422 and the slot is free; insurer down or timing out → 202, the slot is held and released once the hold lapses; the insurer recovers → the worker confirms; the worker doesn't re-check a hold whose lease is still running (ADR-0004). |
+| `AuditTrailTests` | Booking, the insurer's answer and cancelling each leave an audit row with the patient as actor; the worker's expiry is recorded as the system, and its lease stamps aren't; a day off and each appointment it cancels are recorded with the administrator; as `app_user` the trail can't be read, changed, deleted or written under another actor, and the owner can't change it either; a save that fails leaves no audit entry for the next save (ADR-0008). |
 | `SpaAccessTests` | A CORS preflight from the SPA origin is answered without a token; another origin gets no CORS headers; error responses carry CORS headers and expose `Location`. |
 
 ### SPA unit tests: `UI/src/**/*.spec.ts`
@@ -64,6 +65,7 @@ Builds every image, starts the whole stack with throwaway secrets, and checks: t
 | Location scoping in data access (NFR) | `AuthorizationTests.Row_level_security_alone…` |
 | Insurer down or timing out never blocks a slot (NFR) | `EligibilityTests.With_the_insurer_unavailable…` |
 | Pending bookings resolve once the insurer recovers (NFR) | `EligibilityTests.Once_the_insurer_recovers…` |
+| Who changed what is recorded and can't be rewritten (OI-28) | `AuditTrailTests` |
 | Slot search < 300 ms at p95 with 50 concurrent users (NFR) | **Nothing yet**: the load test below |
 
 ## Running the tests

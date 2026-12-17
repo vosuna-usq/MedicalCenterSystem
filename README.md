@@ -129,6 +129,7 @@ migrator ──► postgres (as the owner; runs once, then exits)
 - **The insurer can't block booking:** an unanswered check holds the slot as *Pending eligibility* for up to 15 minutes; a background worker resolves or releases it ([ADR-0004](docs/adr/0004-eligibility-integration-resilience.md)).
 - **Self-issued 60-minute JWTs**, role policies on every endpoint, resource checks in the use cases ([ADR-0005](docs/adr/0005-authentication-and-authorization.md)).
 - **UTC instants, schedules in each location's time zone** ([ADR-0007](docs/adr/0007-time-and-time-zones.md)).
+- **An append-only audit trail** of every change to doctors, days off and appointments, with who made it, in the same transaction ([ADR-0008](docs/adr/0008-audit-trail.md)).
 
 ### Business rules
 

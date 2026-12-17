@@ -12,5 +12,6 @@ ADRs are immutable once **Accepted**. To change a decision, add a new ADR that s
 | [0005](0005-authentication-and-authorization.md) | Slim self-issued JWT with seeded users and policy-based authorization | Accepted |
 | [0006](0006-persistence-and-data-access.md) | PostgreSQL + EF Core with specific repositories; migrations run by a one-shot container | Accepted |
 | [0007](0007-time-and-time-zones.md) | Store instants in UTC, generate schedules in each location's time zone | Accepted |
+| [0008](0008-audit-trail.md) | Append-only audit trail written by an EF Core interceptor, guarded by the database | Accepted |
 
 New ADR? Copy [template.md](template.md), take the next number, open a PR.

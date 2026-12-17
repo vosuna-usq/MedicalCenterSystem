@@ -7,12 +7,17 @@ using MedicalCenter.Domain.Notifications;
 using MedicalCenter.Domain.Patients;
 using MedicalCenter.Domain.Scheduling;
 using MedicalCenter.Domain.Users;
+using MedicalCenter.Infrastructure.Persistence.Auditing;
+using MedicalCenter.Infrastructure.Persistence.Interceptors;
 
 using Microsoft.EntityFrameworkCore;
 
 namespace MedicalCenter.Infrastructure.Persistence;
 
-public sealed class MedicalCenterDbContext(DbContextOptions<MedicalCenterDbContext> options, ICurrentUser currentUser)
+public sealed class MedicalCenterDbContext(
+    DbContextOptions<MedicalCenterDbContext> options,
+    ICurrentUser currentUser,
+    TimeProvider time)
     : DbContext(options)
 {
     public const string LocationScopeFilter = "LocationScope";
@@ -29,10 +34,16 @@ public sealed class MedicalCenterDbContext(DbContextOptions<MedicalCenterDbConte
     public DbSet<User> Users => Set<User>();
     public DbSet<UserCredential> UserCredentials => Set<UserCredential>();
 
+    /// <summary>OI-28: append-only; the API's database role may insert but not read, change or delete.</summary>
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
     /// <summary>The caller; read by the query filters and by the scoping interceptors.</summary>
     public ICurrentUser CurrentUser => currentUser;
 
     public LocationScope CurrentScope => currentUser.LocationScope;
+
+    /// <summary>The clock the audit interceptor stamps entries with.</summary>
+    public TimeProvider Time => time;
 
     // Query filters must reference members of the context so EF re-evaluates them per context instance.
     private bool IsSystem => currentUser.IsSystem;
@@ -42,6 +53,34 @@ public sealed class MedicalCenterDbContext(DbContextOptions<MedicalCenterDbConte
     private Guid? CurrentUserId => currentUser.UserId;
     private Guid? CurrentPatientId => currentUser.PatientId;
 
+    // OI-28: a failed save must not leave its audit entries tracked for the next save on this context. Handled here
+    // because EF Core doesn't call an interceptor's failure hook for concurrency conflicts, the case that matters.
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        try
+        {
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+        catch
+        {
+            AuditSaveChangesInterceptor.DiscardPendingEntries(this);
+            throw;
+        }
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            AuditSaveChangesInterceptor.DiscardPendingEntries(this);
+            throw;
+        }
+    }
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         // Enums are stored as readable text, except the [Flags] WorkingDays bit mask.
@@ -50,6 +89,7 @@ public sealed class MedicalCenterDbContext(DbContextOptions<MedicalCenterDbConte
         configurationBuilder.Properties<NotificationKind>().HaveConversion<string>().HaveMaxLength(64);
         configurationBuilder.Properties<Shift>().HaveConversion<string>().HaveMaxLength(16);
         configurationBuilder.Properties<UserRole>().HaveConversion<string>().HaveMaxLength(16);
+        configurationBuilder.Properties<AuditAction>().HaveConversion<string>().HaveMaxLength(16);
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
