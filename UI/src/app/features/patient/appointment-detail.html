@@ -1,0 +1,92 @@
+<div class="page">
+  <a mat-button class="back" routerLink="/patient/appointments">← My appointments</a>
+
+  @if (appointment.error(); as error) {
+    <p class="banner bad" role="alert">
+      {{ errorText(error) }}
+      @if (current()) { Showing the last status we received; we will keep checking. }
+    </p>
+  }
+  @if (current(); as a) {
+    <header class="page-header">
+      <div>
+        <h1>{{ a.specialtyName }} with {{ a.doctorName }}</h1>
+        <p>{{ a.localStart | clinicDateTime: a.timeZone }} · {{ a.locationName }}</p>
+      </div>
+      <app-status [status]="a.status" />
+    </header>
+
+    @switch (a.status) {
+      @case ('Confirmed') {
+        @if (booked()) {
+          <p class="banner ok" role="status">Your appointment is booked and confirmed. See you there.</p>
+        }
+      }
+      @case ('PendingEligibility') {
+        <div class="banner warn" role="status">
+          <strong>Awaiting insurance confirmation.</strong>
+          Your insurer has not answered yet, so we are holding this slot for you@if (a.holdExpiresAtUtc) { until {{ a.holdExpiresAtUtc | clinicDateTime: a.timeZone }}}.
+          We keep asking in the background and this page updates on its own.
+          <div class="actions pending-actions">
+            <button mat-stroked-button type="button" (click)="checkNow()" [disabled]="appointment.isLoading()">Check now</button>
+          </div>
+        </div>
+      }
+      @case ('Rejected') {
+        <p class="banner bad" role="alert">
+          Your insurer reports that you are not covered for this appointment, so it was not booked and the slot was released.
+          Please contact your insurer.
+        </p>
+      }
+      @case ('Expired') {
+        <p class="banner bad" role="alert">
+          Your insurer did not answer in time, so the hold expired and the slot was released. Please book again.
+        </p>
+      }
+      @case ('Cancelled') {
+        <p class="banner warn" role="status">
+          @if (a.cancelledBy === 'Clinic') {
+            The clinic cancelled this appointment because the doctor is not available that day. Please book another time.
+          } @else {
+            You cancelled this appointment.
+          }
+        </p>
+      }
+      @case ('Completed') {
+        <p class="banner ok" role="status">This appointment took place.</p>
+      }
+    }
+
+    @if (actionError(); as message) {
+      <p class="banner bad" role="alert">{{ message }}</p>
+    }
+
+    <section class="panel" aria-label="Details">
+      @if (appointment.isLoading()) {
+        <mat-progress-bar mode="indeterminate" aria-label="Checking" />
+      }
+      <dl>
+        <dt>When</dt>
+        <dd>{{ a.localStart | clinicDateTime: a.timeZone }} ({{ a.timeZone }})</dd>
+        <dt>Location</dt>
+        <dd>{{ a.locationName }}</dd>
+        <dt>Doctor</dt>
+        <dd>{{ a.doctorName }}</dd>
+        <dt>Specialty</dt>
+        <dd>{{ a.specialtyName }}</dd>
+        <dt>Patient</dt>
+        <dd>{{ a.patientName }}</dd>
+      </dl>
+    </section>
+
+    @if (canCancel()) {
+      <div class="actions">
+        <button mat-stroked-button type="button" (click)="cancel(a)" [disabled]="cancelling()">
+          {{ cancelling() ? 'Cancelling…' : 'Cancel appointment' }}
+        </button>
+      </div>
+    }
+  } @else if (!appointment.error()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading appointment" />
+  }
+</div>

@@ -1,0 +1,95 @@
+<div class="page">
+  <a mat-button class="back" routerLink="/admin/doctors">← Doctors</a>
+
+  @if (doctor.error(); as error) {
+    <p class="banner bad" role="alert">{{ errorText(error) }}</p>
+  } @else if (doctor.hasValue()) {
+    @let d = doctor.value();
+    <header class="page-header">
+      <div>
+        <h1>{{ d.firstName }} {{ d.lastName }}</h1>
+        <p>{{ catalog.specialtyName(d.specialtyId) }} · {{ d.shift }} shift · {{ d.workingDays.join(', ') }}</p>
+      </div>
+      <button mat-stroked-button type="button" (click)="edit(d)">Edit</button>
+    </header>
+
+    <div class="layout">
+      <section class="main" aria-label="Week">
+        <app-week-nav
+          [weekStart]="week()?.weekStart ?? null"
+          [weekEnd]="week()?.weekEnd ?? null"
+          [timeZone]="week()?.timeZone ?? ''"
+          (weekChange)="weekStart.set($event)"
+        />
+        <p class="muted hint">The doctor's slots. Who booked them is on the Appointments page.</p>
+        @if (schedule.isLoading()) {
+          <mat-progress-bar mode="indeterminate" aria-label="Loading the week" />
+        }
+        @if (schedule.error(); as error) {
+          <p class="banner bad" role="alert">{{ errorText(error) }}</p>
+        } @else if (week(); as w) {
+          <div class="week">
+            @for (day of w.days; track day.date) {
+              <section class="day" [class.off]="day.isDayOff" [attr.aria-label]="day.date | localDate: 'long'">
+                <h2>{{ day.date | localDate: 'long' }}
+                  @if (day.isDayOff) { <span class="tag">Day off</span> }
+                </h2>
+                @if (day.slots.length === 0) {
+                  <p class="none">No slots. Generate the week from the Doctors page.</p>
+                } @else {
+                  <ul class="slots">
+                    @for (slot of day.slots; track slot.id) {
+                      <li class="slot" [class.closed]="!slot.isBookable">
+                        <span class="time">{{ slot.localStart | clinicTime: w.timeZone }}</span>
+                        <span class="muted">{{ slot.isBookable ? 'Scheduled' : 'Closed' }}</span>
+                      </li>
+                    }
+                  </ul>
+                }
+              </section>
+            }
+          </div>
+        }
+      </section>
+
+      <aside class="side panel" aria-label="Days off">
+        <h2>Days off</h2>
+        @if (dayOffResult(); as r) {
+          <p class="banner ok" role="status">
+            Day off saved for {{ r.dayOff.date | localDate }}: {{ r.slotsBlocked }} slots closed,
+            {{ r.cancelledAppointmentIds.length }} appointments cancelled by the clinic.
+          </p>
+        }
+        @if (dayOffError(); as message) {
+          <p class="banner bad" role="alert">{{ message }}</p>
+        }
+        <form [formGroup]="dayOffForm" (ngSubmit)="markDayOff(d)">
+          <mat-form-field appearance="outline">
+            <mat-label>Date</mat-label>
+            <input matInput [matDatepicker]="picker" formControlName="date" [min]="today()" required />
+            <mat-datepicker-toggle matIconSuffix [for]="picker" />
+            <mat-datepicker #picker />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Reason (optional)</mat-label>
+            <input matInput formControlName="reason" maxlength="250" />
+          </mat-form-field>
+          <button mat-flat-button type="submit" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Mark day off' }}</button>
+        </form>
+
+        <h2>Upcoming</h2>
+        @if (upcomingDaysOff().length === 0) {
+          <p class="none">No upcoming days off.</p>
+        } @else {
+          <ul>
+            @for (off of upcomingDaysOff(); track off.id) {
+              <li>{{ off.date | localDate }}@if (off.reason) { <span>{{ off.reason }}</span> }</li>
+            }
+          </ul>
+        }
+      </aside>
+    </div>
+  } @else {
+    <mat-progress-bar mode="indeterminate" aria-label="Loading doctor" />
+  }
+</div>

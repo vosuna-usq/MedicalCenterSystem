@@ -4,6 +4,9 @@ namespace MedicalCenter.Application.Doctors;
 
 public sealed record SpecialtyDto(Guid Id, string Name);
 
+/// <summary>A clinic location with its IANA time zone, in which the clients show its times (ADR-0007).</summary>
+public sealed record LocationDto(Guid Id, string Code, string Name, string Address, string TimeZone);
+
 /// <summary>What an administrator sends to register or edit a specialist.</summary>
 public sealed record DoctorInput(
     string FirstName,

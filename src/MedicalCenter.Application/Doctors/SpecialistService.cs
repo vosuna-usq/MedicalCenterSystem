@@ -14,6 +14,10 @@ public sealed class SpecialistService(IDoctorRepository doctors, ICurrentUser cu
     public async Task<IReadOnlyList<SpecialtyDto>> ListSpecialtiesAsync(CancellationToken cancellationToken) =>
         [.. (await doctors.ListSpecialtiesAsync(cancellationToken).ConfigureAwait(false)).Select(s => new SpecialtyDto(s.Id, s.Name))];
 
+    public async Task<IReadOnlyList<LocationDto>> ListLocationsAsync(CancellationToken cancellationToken) =>
+        [.. (await doctors.ListLocationsAsync(cancellationToken).ConfigureAwait(false))
+            .Select(l => new LocationDto(l.Id, l.Code, l.Name, l.Address, l.TimeZone))];
+
     public async Task<IReadOnlyList<DoctorDto>> ListAsync(CancellationToken cancellationToken) =>
         [.. (await doctors.ListAsync(cancellationToken).ConfigureAwait(false)).Select(DoctorDto.From)];
 

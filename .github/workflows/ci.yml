@@ -93,10 +93,43 @@ jobs:
             CoverageReport/
           retention-days: 14
 
+  frontend:
+    name: Frontend lint, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: UI
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: UI/package-lock.json
+
+      # Install scripts off: no dependency runs code on the runner at install time.
+      - name: Install
+        run: npm ci --ignore-scripts --no-fund
+
+      # Fails on a known high or critical vulnerability in a shipped (non-dev) dependency.
+      - name: Audit
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Lint
+        run: npx ng lint
+
+      - name: Test
+        run: npx ng test --watch=false
+
+      - name: Build
+        run: npx ng build
+
   compose-smoke:
     name: Docker images and compose smoke test
     runs-on: ubuntu-latest
-    needs: build-test
+    needs: [build-test, frontend]
     timeout-minutes: 20
     env:
       # Throwaway values for the CI database only.
@@ -138,6 +171,16 @@ jobs:
           code=$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:5080/auth/me)
           echo "anonymous /auth/me -> $code"
           test "$code" = "401"
+
+      # The SPA container serves the app, its runtime config, client-side routes and the CSP.
+      - name: Check the UI container
+        run: |
+          curl --fail --silent --show-error http://localhost:8081/ | grep '<app-root>'
+          curl --fail --silent --show-error http://localhost:8081/config.json | jq -e '.apiBaseUrl == "http://localhost:5080"'
+          curl --fail --silent --show-error http://localhost:8081/patient/search | grep '<app-root>'
+          curl --fail --silent --show-error --head http://localhost:8081/ | grep -i "content-security-policy: .*connect-src 'self' http://localhost:5080"
+          curl --fail --silent --show-error --head "http://localhost:8081/$(curl --fail --silent http://localhost:8081/ | grep -o 'main-[A-Za-z0-9]*\.js')" | grep -i 'cache-control: max-age=31536000'
+          curl --fail --silent --show-error --head http://localhost:8081/favicon.ico | grep -i 'cache-control: no-cache'
 
       - name: Check migrator succeeded
         run: |

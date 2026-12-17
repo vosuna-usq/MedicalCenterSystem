@@ -38,6 +38,9 @@ internal sealed class FakeDoctors : IDoctorRepository
     public Task<bool> SpecialtyExistsAsync(Guid specialtyId, CancellationToken cancellationToken) =>
         Task.FromResult(specialtyId != Guid.Empty);
 
+    public Task<IReadOnlyList<Location>> ListLocationsAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Location>>([]);
+
     public Task<IReadOnlyList<Doctor>> ListAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<Doctor>>(Doctors);
 

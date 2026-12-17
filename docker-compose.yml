@@ -1,5 +1,5 @@
 # Local environment: `cp .env.example .env`, set the passwords, then `docker compose up --build`.
-# Start-up order: postgres (healthy) -> migrator (completes) -> api.
+# Start-up order: postgres (healthy) -> migrator (completes) -> api -> ui. The app is on http://localhost:8081.
 
 name: medical-center
 
@@ -58,12 +58,27 @@ services:
       # every host client shares the gateway IP (OI-07).
       LoginRateLimit__PermitLimit: ${LOGIN_RATE_LIMIT_PERMITS:-10}
       LoginRateLimit__WindowSeconds: ${LOGIN_RATE_LIMIT_WINDOW_SECONDS:-60}
+      # Browser origins allowed to call the API (CORS): the compose UI and the Angular dev server.
+      Cors__AllowedOrigins__0: http://localhost:8081
+      Cors__AllowedOrigins__1: http://localhost:4200
     ports:
       - "5080:8080"
     depends_on:
       migrator:
         condition: service_completed_successfully
       eligibility-simulator:
+        condition: service_started
+
+  # The Angular SPA (UI/), served by an unprivileged nginx. The browser calls the API directly at API_BASE_URL.
+  ui:
+    build:
+      context: UI
+    environment:
+      API_BASE_URL: http://localhost:5080
+    ports:
+      - "8081:8080"
+    depends_on:
+      api:
         condition: service_started
 
 volumes:

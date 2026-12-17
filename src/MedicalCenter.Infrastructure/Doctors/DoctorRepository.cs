@@ -1,5 +1,6 @@
 using MedicalCenter.Application.Doctors;
 using MedicalCenter.Domain.Doctors;
+using MedicalCenter.Domain.Locations;
 using MedicalCenter.Infrastructure.Persistence;
 
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,9 @@ internal sealed class DoctorRepository(MedicalCenterDbContext db) : IDoctorRepos
 
     public Task<bool> SpecialtyExistsAsync(Guid specialtyId, CancellationToken cancellationToken) =>
         db.Specialties.AnyAsync(s => s.Id == specialtyId, cancellationToken);
+
+    public async Task<IReadOnlyList<Location>> ListLocationsAsync(CancellationToken cancellationToken) =>
+        await db.Locations.AsNoTracking().OrderBy(l => l.Name).ToListAsync(cancellationToken).ConfigureAwait(false);
 
     public async Task<IReadOnlyList<Doctor>> ListAsync(CancellationToken cancellationToken) =>
         await db.Doctors.AsNoTracking()

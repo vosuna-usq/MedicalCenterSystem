@@ -1,0 +1,9 @@
+.back { justify-self: start; }
+.layout { display: grid; grid-template-columns: 1fr 320px; gap: var(--app-gap); align-items: start; }
+@media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+.side { display: grid; gap: 12px; }
+.side form { display: grid; }
+.side ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.side li span { display: block; font: var(--mat-sys-body-small); color: var(--app-muted); }
+.main { display: grid; gap: 12px; }
+.hint { margin: 0; font: var(--mat-sys-body-small); }
