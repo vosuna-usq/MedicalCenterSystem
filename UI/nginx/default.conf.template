@@ -14,7 +14,8 @@ server {
 
     # Only the build's hashed files (main-ABCD1234.js, chunk-..., styles-...) are cached for good; a file whose name
     # doesn't change between releases, such as favicon.ico, falls through to the revalidating location below.
-    location ~* -[a-z0-9]{8,}\.(?:js|css)$ {
+    # Quoted: unquoted, nginx reads the braces of {8,} as a block.
+    location ~* "-[a-z0-9]{8,}\.(?:js|css)$" {
         expires 1y;
         try_files $uri =404;
     }

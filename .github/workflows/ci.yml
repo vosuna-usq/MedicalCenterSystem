@@ -175,10 +175,12 @@ jobs:
       # The SPA container serves the app, its runtime config, client-side routes and the CSP.
       - name: Check the UI container
         run: |
-          curl --fail --silent http://localhost:8081/ | grep -q '<app-root>'
-          curl --fail --silent http://localhost:8081/config.json | jq -e '.apiBaseUrl == "http://localhost:5080"'
-          curl --fail --silent http://localhost:8081/patient/search | grep -q '<app-root>'
-          curl --fail --silent --head http://localhost:8081/ | grep -qi "content-security-policy: .*connect-src 'self' http://localhost:5080"
+          curl --fail --silent --show-error http://localhost:8081/ | grep '<app-root>'
+          curl --fail --silent --show-error http://localhost:8081/config.json | jq -e '.apiBaseUrl == "http://localhost:5080"'
+          curl --fail --silent --show-error http://localhost:8081/patient/search | grep '<app-root>'
+          curl --fail --silent --show-error --head http://localhost:8081/ | grep -i "content-security-policy: .*connect-src 'self' http://localhost:5080"
+          curl --fail --silent --show-error --head "http://localhost:8081/$(curl --fail --silent http://localhost:8081/ | grep -o 'main-[A-Za-z0-9]*\.js')" | grep -i 'cache-control: max-age=31536000'
+          curl --fail --silent --show-error --head http://localhost:8081/favicon.ico | grep -i 'cache-control: no-cache'
 
       - name: Check migrator succeeded
         run: |
