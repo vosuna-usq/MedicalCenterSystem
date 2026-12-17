@@ -1,4 +1,5 @@
 using MedicalCenter.Domain.Doctors;
+using MedicalCenter.Domain.Locations;
 
 namespace MedicalCenter.Application.Doctors;
 
@@ -7,6 +8,9 @@ public interface IDoctorRepository
 {
     Task<IReadOnlyList<Specialty>> ListSpecialtiesAsync(CancellationToken cancellationToken);
     Task<bool> SpecialtyExistsAsync(Guid specialtyId, CancellationToken cancellationToken);
+
+    /// <summary>Every clinic location: patients book at any of them, so the list isn't location-scoped.</summary>
+    Task<IReadOnlyList<Location>> ListLocationsAsync(CancellationToken cancellationToken);
 
     Task<IReadOnlyList<Doctor>> ListAsync(CancellationToken cancellationToken);
     Task<Doctor?> FindAsync(Guid doctorId, CancellationToken cancellationToken);

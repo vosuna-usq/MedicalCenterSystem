@@ -31,6 +31,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public const string SeedPassword = "Integration-Tests-1!";
     private const string AppUserPassword = "app-user-integration";
 
+    /// <summary>The one browser origin the API accepts in these tests.</summary>
+    public const string SpaOrigin = "http://spa.test";
+
     private readonly PostgreSqlContainer database = new PostgreSqlBuilder("postgres:18-alpine")
         .WithDatabase("medical_center")
         .WithUsername("app_owner")
@@ -87,6 +90,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("ConnectionStrings:MedicalCenter", AppUserConnectionString);
         builder.UseSetting("Jwt:SigningKey", Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
         builder.UseSetting("LoginRateLimit:PermitLimit", "100000");
+        builder.UseSetting("Cors:AllowedOrigins:0", SpaOrigin);
 
         // Short budgets so "down" and "timing out" cost about a second, and a circuit that never opens across tests.
         builder.UseSetting("Eligibility:BaseUrl", "http://insurer.test");

@@ -1,0 +1,34 @@
+// The week grid shared by the doctor's view and the administrator's view of a doctor.
+.week {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+}
+.day {
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: var(--app-radius);
+  padding: 12px;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.day h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.day.off { background: var(--mat-sys-surface-container); }
+.tag { font: var(--mat-sys-label-small); color: var(--app-muted); }
+.slots { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.slot {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: 8px;
+  font: var(--mat-sys-body-small);
+}
+.slot.booked { background: var(--mat-sys-secondary-container); }
+.slot.closed { color: var(--app-muted); text-decoration: line-through; }
+.slot .time { font-variant-numeric: tabular-nums; }
+.slot .who { display: flex; justify-content: space-between; gap: 6px; align-items: center; min-width: 0; }
+.slot .who span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.none { color: var(--app-muted); font: var(--mat-sys-body-small); margin: 0; }

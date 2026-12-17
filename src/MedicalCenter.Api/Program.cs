@@ -63,6 +63,7 @@ builder.Services.AddOptions<LoginRateLimit>()
     .ValidateDataAnnotations()
     .ValidateOnStart();
 builder.Services.AddRateLimiter(_ => { });
+builder.Services.AddSpaCors(builder.Configuration);
 builder.Services.AddOptions<RateLimiterOptions>()
     .Configure<IOptions<LoginRateLimit>>((options, limits) => LoginRateLimit.AddPolicy(options, limits.Value));
 
@@ -108,6 +109,8 @@ if (app.Environment.IsDevelopment())
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+// Before authentication, so a preflight (which carries no token) is answered instead of refused with 401.
+app.UseCors(SpaCors.PolicyName);
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();

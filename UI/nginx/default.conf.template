@@ -1,0 +1,32 @@
+# Serves the built SPA. Rendered by the nginx image's envsubst at start-up: ${API_BASE_URL} is the only variable.
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+    server_tokens off;
+
+    # The SPA's own scripts and styles only; API calls to API_BASE_URL only. Angular sets inline style
+    # attributes, hence 'unsafe-inline' for styles (not scripts). No add_header in the locations below, so these apply everywhere.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${API_BASE_URL}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    # Only the build's hashed files (main-ABCD1234.js, chunk-..., styles-...) are cached for good; a file whose name
+    # doesn't change between releases, such as favicon.ico, falls through to the revalidating location below.
+    location ~* -[a-z0-9]{8,}\.(?:js|css)$ {
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    # Rewritten at start-up, and the entry point to new builds: always revalidate.
+    location = /config.json {
+        expires -1;
+    }
+
+    # Client-side routes (/patient/search, ...) all serve index.html.
+    location / {
+        expires -1;
+        try_files $uri $uri/ /index.html;
+    }
+}

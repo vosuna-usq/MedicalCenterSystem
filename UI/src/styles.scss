@@ -1,0 +1,89 @@
+@use '@angular/material' as mat;
+
+// One accent (azure), one cool grey family, system fonts: nothing is fetched from a font CDN, so the CSP stays 'self'.
+// Shape rule: Material's own scale. Buttons are pills, cards and panels 12px, inputs Material's default.
+html {
+  color-scheme: light;
+  @include mat.theme((
+    color: (primary: mat.$azure-palette, theme-type: light),
+    typography: (plain-family: (system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif), brand-family: (system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif)),
+    density: -1,
+  ));
+}
+
+:root {
+  --app-radius: 12px;
+  --app-gap: 16px;
+  --app-max-width: 1200px;
+  --app-ok: #1b6e3a;
+  --app-ok-bg: #e3f4e8;
+  --app-warn: #8a5300;
+  --app-warn-bg: #fff1d6;
+  --app-bad: #a4262c;
+  --app-bad-bg: #fde7e9;
+  --app-muted: var(--mat-sys-on-surface-variant);
+}
+
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--mat-sys-surface-container-lowest);
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-medium);
+}
+
+h1 { font: var(--mat-sys-headline-small); margin: 0; }
+h2 { font: var(--mat-sys-title-medium); margin: 0; }
+
+.page {
+  max-width: var(--app-max-width);
+  margin: 0 auto;
+  padding: 24px;
+  display: grid;
+  gap: var(--app-gap);
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.page-header p { margin: 4px 0 0; color: var(--app-muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.panel {
+  background: var(--mat-sys-surface);
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: var(--app-radius);
+  padding: 16px;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: baseline;
+}
+.filters mat-form-field { width: 200px; }
+
+.muted { color: var(--app-muted); }
+.nowrap { white-space: nowrap; }
+
+.banner {
+  border-radius: var(--app-radius);
+  padding: 12px 16px;
+  margin: 0;
+}
+.banner.ok { background: var(--app-ok-bg); color: var(--app-ok); }
+.banner.warn { background: var(--app-warn-bg); color: var(--app-warn); }
+.banner.bad { background: var(--app-bad-bg); color: var(--app-bad); }
+
+table.mat-mdc-table { background: transparent; }
+.table-wrap { overflow-x: auto; }
+
+.empty { padding: 32px 16px; text-align: center; color: var(--app-muted); }
+.empty strong { display: block; color: var(--mat-sys-on-surface); margin-bottom: 4px; }
+
+.pager { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding-top: 8px; }

@@ -2,7 +2,7 @@
 
 Known gaps we accepted for now, each with the risk, the planned fix and when it lands. Close an item by linking the PR that fixes it and moving it to **Closed**.
 
-Sources: the code reviews of 2026-12-14, 2026-12-15 and 2026-12-16 (medium effort), and the booking review of 2026-12-16. Their *important* findings were fixed the same day; see **Closed**.
+Sources: the code reviews of 2026-12-14, 2026-12-15 and 2026-12-16 (medium effort), the booking review of 2026-12-16, and the frontend review of 2026-12-16. Their *important* findings were fixed the same day; see **Closed**.
 
 ## Open
 
@@ -20,11 +20,23 @@ Sources: the code reviews of 2026-12-14, 2026-12-15 and 2026-12-16 (medium effor
 | OI-19 | `EligibilityReconciliationOptions.Interval` (ADR-0004) | The worker's lease equals `Interval`; nothing checks it against `Eligibility:TotalTimeout` or against how long a batch takes (`BatchSize / MaxParallelChecks × TotalTimeout`). The defaults are safe: 30 s against 4 s per call and 20 s per batch. | Misconfigured (say `Interval` 5 s, `TotalTimeout` 10 s), the worker claims a hold while the booking's own call is still running: the patient gets 202 instead of 201 and the insurer is asked twice; a second instance could also re-claim rows still being checked. | Validate at start-up that `Interval` exceeds both, or add a separate, longer lease setting. | Load test (day 4) |
 | OI-20 | `AppointmentsController.Book` | An appointment that ended Cancelled or Expired before booking answered (a day off during the insurer call) returns 202 with `Location`, although it is already final. | The client polls once more to learn it was cancelled; nothing is lost. | A final answer for those states, for example 409 with a problem code. | Backlog |
 | OI-21 | Simulator `PUT /faults` | Replaces the whole profile: fields left out go back to the defaults (20% errors, up to 3 s), not to the values in force. | A partial update during a load test silently brings faults back. | Merge the request into the current profile, or require the full profile. Documented in `Eligibility.Simulator.http` meanwhile. | Load test (day 4) |
+| OI-22 | `GET /admin/doctors/{id}/schedule` and the SPA's doctor page | The administrator's week view shows each slot as scheduled or closed, without who booked it; the DTO has no appointment. | A receptionist has to cross-check the Appointments page to see a doctor's bookings for a day. | Add the appointment (patient name and status) to the admin week DTO, as the doctor's own view already has. | Backlog |
+| OI-23 | `UI/src/app/core/guards.ts` | A deep link (say `/patient/appointments/{id}`) opened while signed out lands on the role's home after sign-in, not on the link. A reload always signs out (ADR-0005). | A patient following a link in a reminder must find the appointment again. | Pass the requested URL as `returnUrl` to the sign-in page, accepting same-app paths only. | Backlog |
+| OI-24 | `UI/nginx/default.conf.template` CSP | `style-src` allows `'unsafe-inline'`, because Angular and Material set inline styles. Scripts are `'self'` only. | Injected markup could restyle the page (UI redress), but not run script. | Angular's CSP nonce (`ngCspNonce`) with nginx `sub_filter` to stamp a per-response nonce. | Threat model (day 4) |
+| OI-25 | SPA tests | Unit tests only (services, guards, interceptor, error mapping, time zones, the pending-booking page). No end-to-end test drives the SPA against the compose stack; flows were checked by hand in a browser on 2026-12-16. | A broken wiring between screens and API (a renamed field, CORS) is caught only by the API's own tests or by hand. | One Playwright happy path (sign in, search, book, see it in My appointments) in the compose smoke job. | Test strategy (day 4) |
+| OI-26 | Patient search | No doctor drop-down: there is no patient-facing doctors list, so a patient narrows to a doctor from a result row ("only this doctor"). | Finding a named doctor means searching by location and specialty first. | `GET /doctors?locationId=&specialtyId=` (active doctors, names and specialties only) and a drop-down. | Backlog |
 
 ## Closed
 
 | Finding | Fix |
 |---|---|
+| Frontend review (2026-12-16), important: polling for a pending booking stopped for good after one failed check, so the patient never saw the insurer's answer. | `AppointmentDetailPage` keeps the last good appointment in a `linkedSignal`; polling follows its status and the error shows beside it. Unit test: a 503 mid-poll, then Confirmed. |
+| Frontend review: "today" for day-off and week pickers came from the browser's date, not the clinic's (ADR-0007). | `todayIn(timeZone)` and `CatalogService.clinicToday()`; unit test around midnight UTC. |
+| Frontend review: "can cancel" and "can complete" read `Date.now()` inside computed signals, so they never changed while a page stayed open. | A `clock()` signal ticking every 30 s. |
+| Frontend review: the session expiry timer fired at once for a delay above 2^31-1 ms or an unparseable expiry. | The delay is capped and re-armed; an invalid expiry fails sign-in. |
+| Frontend review: an e-mail with a trailing space failed validation before it was trimmed. | The sign-in form trims before validating. |
+| Frontend review: `Cors:AllowedOrigins` refused valid spellings (`https://Clinic.Example`, `:443`). | Origins are normalised with `GetLeftPart`; paths, queries and user info still fail at start-up. Unit tests in `SpaCorsTests`. |
+| Frontend review: nginx cached every `.js`, `.css` and `.ico` for a year, including unhashed files such as `favicon.ico`. | Only hashed build files get the one-year cache. |
 | Eligibility review: one hold whose insurer call threw (for example a blank medical ID) failed the worker's whole pass, so the rest of the batch was never resolved. | Each hold's call is isolated: a failure leaves only that hold pending, logged as an error. Unit test. |
 | Eligibility review: a `BaseUrl` with a path and no trailing slash lost its last segment. | The client adds the trailing slash. Unit test. |
 | OI-16: a lapsed hold stayed `PendingEligibility` in the admin listing and the doctor's week until something touched it. | `EligibilityReconciliationWorker` expires lapsed holds every 30 s (ADR-0004), claimed `FOR UPDATE SKIP LOCKED`. Integration tests with the insurer down and timing out. |
